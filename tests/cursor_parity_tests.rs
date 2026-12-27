@@ -571,6 +571,10 @@ async fn test_hybrid_recommended_setup_wizard() -> Result<()> {
     let rendered = String::from_utf8(output)?;
     assert!(rendered.contains("Primary Programmer"));
     assert!(rendered.contains("COO / Senior Developer"));
+    assert!(rendered.contains("Veritas IDE is free and open-source."));
+    assert!(rendered.contains("7-day free trial with 100 free Curated Knowledge Pack API calls"));
+    assert!(rendered.contains("After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit"));
+    assert!(rendered.contains("1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON"));
 
     handle.abort();
     Ok(())

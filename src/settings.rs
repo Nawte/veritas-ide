@@ -119,7 +119,9 @@ fn parse_document(text: &str, path: &Path) -> Result<Value> {
 pub fn load_file(path: &Path) -> Result<AppConfig> {
     let value = parse_document(&read_text(path)?, path)?;
     validate(&value)?;
-    decode(value)
+    let cfg = decode(value)?;
+    ensure!(cfg.local.timeout_secs > 0, "local.timeout_secs must be greater than zero");
+    Ok(cfg)
 }
 
 fn decode(value: Value) -> Result<AppConfig> {
@@ -140,7 +142,7 @@ fn validate(value: &Value) -> Result<()> {
                     let s = server.as_object().ok_or_else(|| anyhow!("Each MCP server must be an object"))?;
                     for key in s.keys() {
                         ensure!(
-                            ["name", "transport", "command", "args", "url"].contains(&key.as_str()),
+                            ["name", "transport", "command", "args", "url", "enabled"].contains(&key.as_str()),
                             "Unknown MCP server field '{}'", key
                         );
                     }
@@ -419,7 +421,15 @@ pub fn get(path: &Path, key: &str) -> Result<String> {
 }
 
 pub fn set(path: &Path, key: &str, input: &str) -> Result<String> {
-    let mut cfg = load_stored(path)?;
+    set_with_initial(path, key, input, None)
+}
+
+/// Set a value, optionally seeding a new configuration file from inherited settings.
+pub fn set_with_initial(path: &Path, key: &str, input: &str, initial: Option<AppConfig>) -> Result<String> {
+    let mut cfg = match initial {
+        Some(cfg) if !path.exists() => cfg,
+        _ => load_stored(path)?,
+    };
     if let Some(i) = SECRETS.iter().position(|(s, k)| key == format!("{}.{}", s, k)) {
         ensure!(input != REDACTED, "Cannot set an API key to the redaction placeholder");
         *secret_mut(&mut cfg, i) = if input.is_empty() {
@@ -430,10 +440,7 @@ pub fn set(path: &Path, key: &str, input: &str) -> Result<String> {
     } else {
         let mut value = to_value(&cfg, true)?;
         let parsed = match key {
-            "local.timeout_secs" => {
-                let n: u64 = input.parse().map_err(|_| anyhow!("local.timeout_secs must be a positive integer"))?;
-                json!(n)
-            }
+            "local.timeout_secs" => json!(crate::config::parse_local_timeout(input)?),
             "curated_api.enabled" | "privacy.data_sharing" | "privacy.setup_completed" | "privacy.telemetry" => {
                 let b = match input.trim().to_ascii_lowercase().as_str() {
                     "true" | "1" | "on" | "yes" => true,
@@ -451,10 +458,16 @@ pub fn set(path: &Path, key: &str, input: &str) -> Result<String> {
                 if parts.len() == 3 && parts[0] == "mcp_servers" {
                     let index: usize = parts[1].parse().map_err(|_| anyhow!("Unknown configuration key '{}'", key))?;
                     let field = parts[2];
-                    ensure!(["name", "transport", "command", "args", "url"].contains(&field), "Unknown configuration key '{}'", key);
+                    ensure!(["name", "transport", "command", "args", "url", "enabled"].contains(&field), "Unknown configuration key '{}'", key);
                     let server = value["mcp_servers"].get_mut(index)
                         .ok_or_else(|| anyhow!("Unknown configuration key '{}'", key))?;
-                    server[field] = if field == "args" {
+                    server[field] = if field == "enabled" {
+                        match input.trim().to_ascii_lowercase().as_str() {
+                            "true" | "on" | "yes" | "1" => Value::Bool(true),
+                            "false" | "off" | "no" | "0" => Value::Bool(false),
+                            _ => bail!("enabled must be true or false"),
+                        }
+                    } else if field == "args" {
                         serde_json::from_str(input).map_err(|_| anyhow!("MCP args must be a JSON array of strings"))?
                     } else if input.is_empty() && ["command", "url"].contains(&field) {
                         Value::Null

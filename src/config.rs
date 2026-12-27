@@ -84,8 +84,23 @@ fn default_base_url() -> String {
 fn default_model() -> String {
     "google/gemma-4-e4b".to_string()
 }
+pub const DEFAULT_LOCAL_TIMEOUT_SECS: u64 = 60;
+
+pub fn parse_local_timeout(input: &str) -> anyhow::Result<u64> {
+    let input = input.trim();
+    let parsed = if !input.is_empty() && input.bytes().all(|b| b.is_ascii_digit()) {
+        input.parse::<u64>().ok()
+    } else {
+        None
+    };
+    match parsed {
+        Some(n) if n > 0 => Ok(n),
+        _ => anyhow::bail!("local.timeout_secs must be a positive integer (seconds)"),
+    }
+}
+
 fn default_timeout_secs() -> u64 {
-    120
+    DEFAULT_LOCAL_TIMEOUT_SECS
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,6 +183,14 @@ fn default_provider() -> String {
     "openai".to_string()
 }
 
+fn default_mcp_enabled() -> bool {
+    true
+}
+
+fn is_mcp_enabled(enabled: &bool) -> bool {
+    *enabled
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpServerConfig {
     pub name: String,
@@ -175,6 +198,9 @@ pub struct McpServerConfig {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub url: Option<String>,
+    /// Existing configurations without this field remain enabled.
+    #[serde(default = "default_mcp_enabled", skip_serializing_if = "is_mcp_enabled")]
+    pub enabled: bool,
 }
 
 impl Default for McpServerConfig {
@@ -185,6 +211,7 @@ impl Default for McpServerConfig {
             command: None,
             args: Vec::new(),
             url: None,
+            enabled: true,
         }
     }
 }
@@ -241,11 +268,17 @@ impl AppConfig {
     pub fn load_from_file(path: &Path) -> anyhow::Result<Self> {
         let content = std::fs::read_to_string(path)?;
         // We assume TOML is the preferred format for file loading in this context.
-        Ok(AppConfig::from_toml_str(&content)?)
+        let config = AppConfig::from_toml_str(&content)?;
+        anyhow::ensure!(config.local.timeout_secs > 0, "local.timeout_secs must be greater than zero");
+        Ok(config)
     }
 
     /// Applies environment variables provided as a map, overriding existing values.
     pub fn apply_env_from_map(&mut self, map: &HashMap<String, String>) {
+        if let Some(timeout) = map.get("LOCAL_TIMEOUT_SECS").and_then(|s| parse_local_timeout(s).ok()) {
+            self.local.timeout_secs = timeout;
+        }
+
         // Local Base URL override
         if let Some(local_url) = map.get("LOCAL_BASE_URL") {
             self.local.base_url = local_url.clone();
@@ -264,8 +297,9 @@ impl AppConfig {
 
     /// Applies environment variable overrides using standard OS mechanisms (e.g., std::env::var).
     pub fn apply_env_overrides(&mut self) {
-        // Example: Overriding local model timeout from environment
-        if let Some(timeout) = std::env::var("LOCAL_TIMEOUT_SECS").ok().and_then(|s| s.parse::<u64>().ok()) {
+        // LOCAL_TIMEOUT_SECS overrides saved settings for this process only.
+        // Zero or invalid values are ignored, leaving the saved timeout in effect.
+        if let Some(timeout) = std::env::var("LOCAL_TIMEOUT_SECS").ok().and_then(|s| parse_local_timeout(&s).ok()) {
             self.local.timeout_secs = timeout;
         }
 
@@ -317,7 +351,7 @@ mod tests {
         let cfg = LocalModelConfig::default();
         assert_eq!(cfg.base_url, "http://127.0.0.1:1234/v1");
         assert_eq!(cfg.model, "google/gemma-4-e4b");
-        assert_eq!(cfg.timeout_secs, 120);
+        assert_eq!(cfg.timeout_secs, 60);
     }
 
     #[test]
@@ -353,7 +387,7 @@ mod tests {
             [local]
             base_url = "http://custom.local:1234/v1"
             model = "google/gemma-4-e4b"
-            timeout_secs = 60
+            timeout_secs = 75
 
             [curated_api]
             base_url = "https://my.curated.com"
@@ -366,7 +400,7 @@ mod tests {
         let config = AppConfig::from_toml_str(toml_data)?;
 
         assert_eq!(config.local.base_url, "http://custom.local:1234/v1");
-        assert_eq!(config.local.timeout_secs, 60);
+        assert_eq!(config.local.timeout_secs, 75);
         assert_eq!(config.curated_api.specialty, "python");
         assert_eq!(config.frontier.default_provider, "anthropic");
 
@@ -456,7 +490,50 @@ mod tests {
 
         assert_eq!(config.local.timeout_secs, 500);
 
+        for invalid in ["0", "-1", "invalid", "1.5", ""] {
+            std::env::set_var("LOCAL_TIMEOUT_SECS", invalid);
+            config.apply_env_overrides();
+            assert_eq!(config.local.timeout_secs, 500, "invalid override: {invalid}");
+        }
+
         // Clean up environment variable
         std::env::remove_var("LOCAL_TIMEOUT_SECS");
+    }
+
+    #[test]
+    fn test_local_timeout_default_and_toml_override() -> anyhow::Result<()> {
+        assert_eq!(AppConfig::default().local.timeout_secs, 60);
+        assert_eq!(AppConfig::from_toml_str("")?.local.timeout_secs, 60);
+        assert_eq!(AppConfig::from_toml_str("[local]\nmodel = \"test\"")?.local.timeout_secs, 60);
+
+        let path = setup_temp_file("[local]\ntimeout_secs = 300\n")?;
+        let mut config = AppConfig::load_from_file(&path)?;
+        assert_eq!(config.local.timeout_secs, 300);
+        let env = HashMap::from([("LOCAL_TIMEOUT_SECS".to_string(), "45".to_string())]);
+        config.apply_env_from_map(&env);
+        assert_eq!(config.local.timeout_secs, 45);
+        let invalid = HashMap::from([("LOCAL_TIMEOUT_SECS".to_string(), "0".to_string())]);
+        config.apply_env_from_map(&invalid);
+        assert_eq!(config.local.timeout_secs, 45);
+
+        fs::write(&path, "[local]\ntimeout_secs = 0\n")?;
+        assert!(AppConfig::load_from_file(&path).is_err());
+        fs::remove_file(&path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_local_timeout_cli_set_and_validation() -> anyhow::Result<()> {
+        let path = setup_temp_file("[local]\n")?;
+        crate::settings::set(&path, "local.timeout_secs", "300")?;
+        assert_eq!(crate::settings::get(&path, "local.timeout_secs")?, "300");
+        assert_eq!(crate::settings::load_file(&path)?.local.timeout_secs, 300);
+        let before = fs::read(&path)?;
+        for invalid in ["0", "-5", "", "abc", "1.5", "+10", "18446744073709551616"] {
+            assert!(crate::settings::set(&path, "local.timeout_secs", invalid).is_err(), "{invalid}");
+            assert_eq!(fs::read(&path)?, before);
+        }
+        fs::remove_file(&path)?;
+        Ok(())
     }
 }

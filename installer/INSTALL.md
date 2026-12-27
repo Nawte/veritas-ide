@@ -1,6 +1,6 @@
 # Installing Continual Intelligence Veritas IDE (Windows x64)
 
-Veritas IDE is a local-first AI coding IDE built in Rust. It requires **no account**, sends **zero hidden telemetry**, and works offline with local models (LM Studio, Ollama, Jan, GPT4All, KoboldCpp, oobabooga/TabbyAPI, vLLM/LocalAI, llama.cpp) or in our Recommended Hybrid workflow.
+Veritas IDE is a free, open-source, local-first AI coding IDE built in Rust. It requires **no account**, sends **zero hidden telemetry**, and works offline with local models (LM Studio, Ollama, Jan, GPT4All, KoboldCpp, oobabooga/TabbyAPI, vLLM/LocalAI, llama.cpp) or in our Recommended Hybrid workflow.
 
 ## Recommended Hybrid Setup (Local Primary Programmer + Frontier COO / Senior Developer)
 
@@ -27,7 +27,7 @@ You can also choose **Local-only** (100% offline) or **Frontier-only**, and run 
 - **Data Sharing OFF (Default):** Veritas IDE bypasses the Continual Intelligence architecture and does not contact the Curated Knowledge Pack API. With a local model, your work stays on your machine.
 - **Data Sharing ON (Optional Opt-In):** Unlocks Veritas's built-in **7-layer Continual Intelligence stack** (Ethics & Morals Foundation, Comprehension, Local Memory Palace, Pattern Sovereignty, Metacognition, Fractal Compass, Cognitive Rated Context) inside the IDE.
 - **Strict Minimal Data Boundary (When ON):** If a Curated Knowledge Pack API is connected, Veritas IDE sends it a background POST to `/v1/feedback` containing only `outcome`, a generic `reason`, `language`, and `version`. Lessons remain stored locally. With Data Sharing OFF, no feedback is sent. The optional Curated Knowledge Pack API receives only generic programming keywords to retrieve knowledge. **NO user details, NO source code, NO project content, NO file paths, NO prompts.** Frontier models or MCP servers you choose to use receive the context needed for those requests.
-- **Curated Knowledge Pack API Pricing:** The **$10 one-time Starter Pack** includes **$5 of Curated Knowledge Pack API credit (1,000 pulls)** — or **2,000 pulls (2x boost)** if opt-in Data Sharing is turned **ON**. [Buy the $10 Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00).
+- **Curated Knowledge Pack API Pricing:** Start with a **7-day free trial with 100 free Curated Knowledge Pack API calls** before buying the **$10 one-time Starter Pack**. After the trial, the **$10 one-time Starter Pack** includes **$5 of Curated Knowledge Pack API credit (1,000 pulls)** — or **2,000 pulls (2x boost)** if opt-in Data Sharing is turned **ON**. [Buy the $10 Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00). Stripe charges $10 immediately at checkout; the trial does not automatically charge you.
 - Toggle anytime with:
   - `veritas-ide privacy data-sharing on`
   - `veritas-ide privacy data-sharing off`

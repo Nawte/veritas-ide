@@ -48,7 +48,7 @@ impl Default for AgentConfig {
             allow_mcp_calls: false,
             dry_run: false,
             tool_timeout: Duration::from_secs(30),
-            provider_timeout: Duration::from_secs(120),
+            provider_timeout: Duration::from_secs(crate::config::DEFAULT_LOCAL_TIMEOUT_SECS),
         }
     }
 }

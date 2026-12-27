@@ -230,6 +230,7 @@ fn config_export_redacts_secrets_and_import_preserves_them() {
         command: Some("demo".into()),
         args: vec!["--api-key".into(), "dummy-mcp-secret".into()],
         url: Some("https://user:dummy-password@example.com/mcp?token=dummy-token".into()),
+        enabled: true,
     });
     settings::save(&cfg_path, &cfg).unwrap();
 
@@ -278,7 +279,7 @@ fn config_merge_set_and_validation() {
 
     ok(&a, &["config", "import", incoming.to_str().unwrap()]);
     let c = settings::load_file(&path).unwrap();
-    assert_eq!(c.local.timeout_secs, 120);
+    assert_eq!(c.local.timeout_secs, 60);
     assert_eq!(c.curated_api.specialty, "rust");
     assert_eq!(c.frontier.xai_key.unwrap().expose(), "dummy-xai-secret");
 
@@ -537,6 +538,46 @@ fn repl(ws: &Path, config: AppConfig) -> Repl {
 
 async fn slash(r: &mut Repl, line: &str) -> String {
     r.handle_line(line).await.unwrap_or_else(|e| panic!("{}: {:#}", line, e)).1
+}
+
+#[test]
+fn cli_status_shows_trial_and_starter_pack_without_curated_key() {
+    let t = Temp::new();
+    let a = t.ws("a");
+    let path = a.join(".veritas/config.toml");
+    settings::save(&path, &AppConfig::default()).unwrap();
+
+    let status: Value = serde_json::from_str(&ok(&a, &["status"])).unwrap();
+    let offer = status["starter_pack"]["description"].as_str().unwrap();
+    assert!(offer.contains("Veritas IDE is free and open-source."));
+    assert!(offer.contains("7-day free trial with 100 free Curated Knowledge Pack API calls"));
+    assert!(offer.contains("before buying the $10 one-time Starter Pack"));
+    assert!(offer.contains("After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit"));
+    assert!(offer.contains("1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON"));
+    assert_eq!(status["starter_pack"]["trial_days"], 7);
+    assert_eq!(status["starter_pack"]["trial_free_calls"], 100);
+    assert_eq!(status["starter_pack"]["purchase_url"], veritas_ide::feedback::STARTER_PACK_URL);
+
+    settings::save(&path, &secret_config()).unwrap();
+    let connected: Value = serde_json::from_str(&ok(&a, &["status"])).unwrap();
+    assert!(connected.get("starter_pack").is_none());
+}
+
+#[tokio::test]
+async fn interactive_status_shows_trial_and_starter_pack_without_curated_key() {
+    let t = Temp::new();
+    let a = t.ws("a");
+    let mut r = repl(&a, AppConfig::default());
+    let status = slash(&mut r, "/status").await;
+    assert!(status.contains("Veritas IDE is free and open-source."));
+    assert!(status.contains("7-day free trial with 100 free Curated Knowledge Pack API calls"));
+    assert!(status.contains("After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit"));
+    assert!(status.contains("1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON"));
+    assert!(status.contains(veritas_ide::feedback::STARTER_PACK_URL));
+
+    let mut connected = repl(&a, secret_config());
+    let hidden = slash(&mut connected, "/status").await;
+    assert!(!hidden.contains(veritas_ide::feedback::STARTER_PACK_URL));
 }
 
 #[tokio::test]

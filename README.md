@@ -4,6 +4,12 @@
 
 Veritas IDE is a free, open-source terminal coding assistant. Use the local model you already run, optionally bring in a frontier model as a senior developer, and compare plain model chat against Skippy's 7-layer Continual Intelligence (CI) architecture on your own hardware.
 
+## What's new in v1.0.2
+
+- **Built-in REA MCP preset:** optionally enable local software and binary analysis with `veritas-ide mcp enable rea` (requires Node.js). See [MCP presets](#mcp-servers-and-the-rea-preset).
+- **Configurable local model timeout:** 60 seconds by default. Change it with `veritas-ide config set local.timeout_secs <seconds>`.
+- **Free trial:** 7 days with 100 free Curated Knowledge Pack API calls. On the **$10 Starter Pack**, turning **Data Sharing ON** doubles your API credit to **2,000 pulls** (**$10 value** at $5 per 1,000 calls), making the IDE effectively free to build your first local program. Data Sharing is optional and off by default.
+
 ## Quick Install (Windows)
 
 1. Download **`veritas-ide-windows-x64.zip`** from [GitHub Releases](https://github.com/Nawte/veritas-ide/releases/latest).
@@ -14,7 +20,7 @@ Veritas IDE is a free, open-source terminal coding assistant. Use the local mode
 3. Follow **`veritas-ide setup`** (the installer starts `veritas-ide setup --global` automatically).
 4. Open a new terminal in your project folder and run `veritas-ide repl`.
 
-Optional: [buy the $10 one-time Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00) for $5 of Curated Knowledge Pack API credit (1,000 pulls, or 2,000 pulls with opt-in Data Sharing ON).
+Optional: Start with a **7-day free trial with 100 free Curated Knowledge Pack API calls** before buying the **$10 one-time Starter Pack**. After the trial, [buy the $10 one-time Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00) for **$5 of Curated Knowledge Pack API credit** (**1,000 pulls**, or **2,000 pulls** with opt-in Data Sharing ON). Veritas IDE itself remains free and open-source.
 
 The installer is per-user and needs no administrator rights. To verify your download, compare the output of `Get-FileHash .\veritas-ide-windows-x64.zip -Algorithm SHA256` with the published `.sha256` file. See [installer/INSTALL.md](installer/INSTALL.md) for installation and uninstall details (in the downloaded zip, this file is `INSTALL.md`).
 
@@ -94,7 +100,7 @@ See the difference in speed, continuity, and fewer dead ends yourself — no mar
 - **When you opt ON** and have connected a Curated Knowledge Pack API, Veritas IDE sends a best-effort background HTTP POST to `<curated API URL>/v1/feedback` after a coding turn, chat, edit, or run command. The request times out after 2 seconds. Its JSON body contains **only these four fields**, for example:
 
   ```json
-  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.1"}
+  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.2"}
   ```
 
   - `outcome`: `success` or `failure`.
@@ -143,7 +149,7 @@ Frontier API keys can be supplied through `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 
 ## Curated Knowledge Pack Access & Optional Support
 
-**Veritas IDE itself is free.** The optional **$10 one-time Starter Pack** includes **$5 of Curated Knowledge Pack API credit** (**1,000 pulls**, or **2,000 pulls** with opt-in Data Sharing ON).
+**Veritas IDE itself is free and open-source.** The optional Curated Knowledge Pack API starts with a **7-day free trial with 100 free API calls** before you buy the **$10 one-time Starter Pack**. After the trial, the optional **$10 one-time Starter Pack** includes **$5 of Curated Knowledge Pack API credit** (**1,000 pulls**, or **2,000 pulls** with opt-in Data Sharing ON). On the **$10 Starter Pack**, turning **Data Sharing ON** doubles your API credit to **2,000 pulls** (**$10 value** at $5 per 1,000 calls), making the IDE effectively free to build your first local program. The Stripe checkout charges $10 immediately upon purchase; there is no automatic charge when the trial ends.
 
 > **[Buy the $10 Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00)**
 
@@ -181,7 +187,7 @@ Use `--workspace <path>` (or `-w <path>`) to target a project other than the cur
 | Git helpers | `veritas-ide git status`, `git diff [--staged]`, `git log -n 10`, `git commit-msg` (drafts a message; never commits automatically) |
 | Checkpoints | `veritas-ide checkpoint save before-refactor`, `checkpoint list`, `checkpoint restore before-refactor` |
 | CI architecture | `veritas-ide ci status`, `ci palace`, `ci patterns`, `ci lessons` |
-| MCP tools | `veritas-ide mcp list`, or `/mcp` in the interactive session |
+| MCP servers and tools | `veritas-ide mcp list` shows configured servers; `veritas-ide mcp tools` or `/mcp` in the interactive session lists tools |
 
 AI file writes and AI shell commands are disabled by default. Enable them for your current PowerShell terminal with:
 
@@ -190,6 +196,21 @@ $env:VERITAS_ALLOW_WRITE = "1"   # allow AI file writes
 $env:VERITAS_ALLOW_SHELL = "1"   # allow AI shell commands
 $env:VERITAS_ALLOW_MCP = "1"     # allow AI calls to configured MCP tools
 ```
+
+### MCP servers and the REA preset
+
+Veritas IDE includes an optional built-in preset for [REA (Reverse Engineer Anything)](https://github.com/morluto/rea), an MIT-licensed local software and binary analysis MCP server. It is off until you enable it and requires Node.js with `npx`.
+
+```text
+veritas-ide mcp presets
+veritas-ide mcp enable rea
+veritas-ide mcp enable rea --global
+veritas-ide mcp list
+veritas-ide mcp tools
+veritas-ide mcp disable rea
+```
+
+Restart Veritas IDE after changing MCP settings. See [mcp/README.md](mcp/README.md) for manual configuration, requirements, and attribution.
 
 ### Sessions, configuration, templates, and backups
 
@@ -212,6 +233,8 @@ veritas-ide config show
 veritas-ide config path
 veritas-ide config get local.model
 veritas-ide config set local.model <model>
+veritas-ide config get local.timeout_secs
+veritas-ide config set local.timeout_secs <seconds>
 veritas-ide config save
 veritas-ide config export config-backup.toml
 veritas-ide config import config-backup.toml --merge
@@ -246,6 +269,27 @@ veritas-ide completions fish
 - Undo refuses to overwrite later manual edits unless you pass `--force`.
 - Workspace settings live in `.veritas/config.toml`; global settings live in `%APPDATA%\VeritasIDE\config.toml` on Windows. The workspace configuration takes precedence.
 - Session exports and backups contain your own conversations and project context. Review them before sharing them with anyone.
+
+### Local model timeout
+
+Local model requests time out after **60 seconds** by default. Increase this value for slower hardware or larger models, or decrease it for faster hardware. The timeout must be a positive whole number of seconds.
+
+```text
+veritas-ide config get local.timeout_secs
+veritas-ide config set local.timeout_secs 300
+veritas-ide status
+```
+
+You can also edit the workspace `.veritas/config.toml` or the global `%APPDATA%\VeritasIDE\config.toml` on Windows (`$XDG_CONFIG_HOME/veritas-ide/config.toml` or `~/.config/veritas-ide/config.toml` on Unix):
+
+```toml
+[local]
+timeout_secs = 300
+```
+
+To override the saved value temporarily, set `LOCAL_TIMEOUT_SECS` (PowerShell: `$env:LOCAL_TIMEOUT_SECS = "300"`). Precedence, highest first: `LOCAL_TIMEOUT_SECS`, an explicit `VERITAS_CONFIG` file, workspace configuration, global configuration, then the 60-second default. An explicit `VERITAS_CONFIG` file replaces both workspace and global files. Invalid environment overrides are ignored. `config get` shows the saved value; `veritas-ide status` shows the effective timeout, including any environment override.
+
+Previously saved configuration files keep their stored timeout. If an older installation still uses 120 seconds, run `veritas-ide config set local.timeout_secs 60` to apply the new default.
 
 ### Interactive commands and shortcuts
 

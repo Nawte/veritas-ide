@@ -36,7 +36,7 @@ pub enum Commands {
         instruction: String,
     },
 
-    /// Interact with the Model Context Protocol (MCP) for advanced model control.
+    /// Manage MCP servers: presets, list, tools, enable <name>, disable <name>.
     Mcp {
         #[arg(default_value = "list")]
         action: String,

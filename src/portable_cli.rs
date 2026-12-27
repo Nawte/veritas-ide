@@ -321,6 +321,16 @@ pub fn execute(cli: PortableCli) -> Result<String> {
                     crate::settings::export(&root, &path, &output_path, include_secrets),
                 ConfigCommand::Import { input_path, merge } =>
                     crate::settings::import(&path, &input_path, merge),
+                ConfigCommand::Get { key } if key == "local.timeout_secs" && !path.exists() => {
+                    let cfg = crate::settings::load_runtime(&root)?;
+                    Ok(cfg.local.timeout_secs.to_string())
+                }
+                ConfigCommand::Set { key, value } if key == "local.timeout_secs" && !path.exists() => {
+                    // Preserve inherited global settings when creating the first workspace config.
+                    crate::config::parse_local_timeout(&value)?;
+                    let initial = crate::settings::load_runtime(&root)?;
+                    crate::settings::set_with_initial(&path, &key, &value, Some(initial))
+                }
                 ConfigCommand::Get { key } => crate::settings::get(&path, &key),
                 ConfigCommand::Set { key, value } => crate::settings::set(&path, &key, &value),
                 ConfigCommand::Show => crate::settings::show(&path),

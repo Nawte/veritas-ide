@@ -30,6 +30,9 @@ fn report_cli_outcome(root: &std::path::Path, cfg: &config::AppConfig, result: &
 }
 
 async fn run_main() -> Result<()> {
+    if veritas_ide::mcp_presets::run_from_cli()? {
+        return Ok(());
+    }
     if veritas_ide::portable_cli::run_from_cli()? {
         return Ok(());
     }
@@ -236,6 +239,9 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
                 "workspace_files": files.len(),
                 "local_base_url": cfg.local.base_url,
                 "local_model": cfg.local.model,
+                "local_timeout_secs": cfg.local.timeout_secs,
+                "local_timeout_default_secs": veritas_ide::config::DEFAULT_LOCAL_TIMEOUT_SECS,
+                "local_timeout_help": "Local model timeout defaults to 60 seconds. Adjust for slower or faster hardware with: veritas-ide config set local.timeout_secs <seconds>. LOCAL_TIMEOUT_SECS overrides it for the current session.",
                 "frontier_default_provider": cfg.frontier.default_provider,
                 "frontier_credentials_configured": {
                     "openai": configured(&cfg.frontier.openai_key),
@@ -243,7 +249,9 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
                     "xai": configured(&cfg.frontier.xai_key),
                     "gemini": configured(&cfg.frontier.gemini_key)
                 },
-                "configured_mcp_servers": cfg.mcp_servers.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+                "configured_mcp_servers": cfg.mcp_servers.iter().filter(|s| s.enabled).map(|s| s.name.clone()).collect::<Vec<_>>(),
+                "enabled_mcp_server_count": cfg.mcp_servers.iter().filter(|s| s.enabled).count(),
+                "disabled_mcp_servers": cfg.mcp_servers.iter().filter(|s| !s.enabled).map(|s| s.name.clone()).collect::<Vec<_>>(),
                 "curated_api": {
                     "enabled": cfg.curated_api.enabled,
                     "base_url": cfg.curated_api.base_url,
@@ -275,7 +283,9 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
             let mut status = status;
             if !veritas_ide::feedback::has_curated_key(&cfg) {
                 status["starter_pack"] = serde_json::json!({
-                    "description": "$10 one-time Starter Pack: includes $5 of Curated Knowledge Pack API credit (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).",
+                    "description": "Veritas IDE is free and open-source. Start with a 7-day free trial with 100 free Curated Knowledge Pack API calls before buying the $10 one-time Starter Pack. After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).",
+                    "trial_days": 7,
+                    "trial_free_calls": 100,
                     "purchase_url": veritas_ide::feedback::STARTER_PACK_URL
                 });
             }
@@ -372,14 +382,17 @@ You are Veritas IDE, a helpful coding assistant.", ci.system_block),
             }
         }
         cli::Commands::Mcp { action } => {
-            if action != "list" {
-                bail!("Usage: veritas-ide mcp list");
+            if action == "list" && std::env::var_os("VERITAS_MCP_COMMAND").is_some() {
+                return list_mcp_from_env().await;
+            }
+            if action != "tools" {
+                bail!("Usage: veritas-ide mcp [list|presets|tools|enable <name>|disable <name>]");
             }
             if std::env::var_os("VERITAS_MCP_COMMAND").is_some() {
                 return list_mcp_from_env().await;
             }
             let cfg = load_config(parsed)?;
-            if cfg.mcp_servers.is_empty() {
+            if !cfg.mcp_servers.iter().any(|s| s.enabled) {
                 println!("[]");
                 return Ok(());
             }

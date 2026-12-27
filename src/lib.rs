@@ -5,6 +5,7 @@ pub mod context_api;
 pub mod provider;
 pub mod router;
 pub mod mcp;
+pub mod mcp_presets;
 pub mod session;
 pub mod ui;
 pub mod workspace;

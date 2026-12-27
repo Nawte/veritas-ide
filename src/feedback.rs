@@ -27,7 +27,7 @@ pub fn starter_pack_notice(cfg: &AppConfig) -> Option<String> {
         None
     } else {
         Some(format!(
-            "$10 one-time Starter Pack: includes $5 of Curated Knowledge Pack API credit\n  (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).\n  Buy: {}",
+            "Veritas IDE is free and open-source.\n  Start with a 7-day free trial with 100 free Curated Knowledge Pack API calls\n  before buying the $10 one-time Starter Pack.\n  After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit\n  (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).\n  Buy: {}",
             STARTER_PACK_URL
         ))
     }
@@ -530,7 +530,17 @@ mod tests {
     #[test]
     fn starter_pack_is_shown_only_without_curated_key() {
         let mut cfg = AppConfig::default();
-        assert!(starter_pack_notice(&cfg).unwrap().contains(STARTER_PACK_URL));
+        let notice = starter_pack_notice(&cfg).unwrap();
+        assert!(notice.contains(STARTER_PACK_URL));
+        for expected in [
+            "Veritas IDE is free and open-source.",
+            "7-day free trial with 100 free Curated Knowledge Pack API calls",
+            "before buying the $10 one-time Starter Pack",
+            "After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit",
+            "1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON",
+        ] {
+            assert!(notice.contains(expected), "missing offer text: {expected}");
+        }
         cfg.curated_api.api_key = Some(crate::config::SecretString::new("dummy"));
         assert!(starter_pack_notice(&cfg).is_none());
         cfg.curated_api.api_key = Some(crate::config::SecretString::new(" "));

@@ -47,7 +47,11 @@ fn walk(cmd: &Command, path: &str, nodes: &mut BTreeMap<String, Node>) {
         node.words.extend(["list".into(), "last".into()]);
     }
     if path == "mcp" {
-        node.words.push("list".into());
+        node.words.extend(["list".into(), "presets".into(), "tools".into(), "enable".into(), "disable".into(), "--global".into()]);
+    }
+    if path == "mcp enable" || path == "mcp disable" {
+        node.words.extend(crate::mcp_presets::MCP_PRESETS.iter().map(|p| p.name.to_string()));
+        node.words.push("--global".into());
     }
     if path == "config get" || path == "config set" {
         node.words.extend([

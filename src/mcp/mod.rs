@@ -217,6 +217,9 @@ impl McpRegistry {
     }
 
     pub async fn connect_config(&self, config: &crate::config::McpServerConfig) -> Result<()> {
+        if !config.enabled {
+            return Ok(());
+        }
         {
             let state = self.state.read().await;
             Self::validate_name(&state, &config.name)?;

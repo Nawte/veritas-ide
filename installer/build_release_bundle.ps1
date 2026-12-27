@@ -31,8 +31,32 @@ Copy-Item (Join-Path $PSScriptRoot "INSTALL.md") (Join-Path $stageDir "INSTALL.m
 Copy-Item (Join-Path $repoRoot "README.md") (Join-Path $stageDir "README.md") -Force
 Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageDir "LICENSE") -Force
 
+$mcpStageDir = Join-Path $stageDir "mcp"
+New-Item -ItemType Directory -Force -Path $mcpStageDir | Out-Null
+foreach ($mcpFile in @("README.md", "rea-mcp.example.json")) {
+    Copy-Item (Join-Path (Join-Path $repoRoot "mcp") $mcpFile) (Join-Path $mcpStageDir $mcpFile) -Force
+}
+
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -Force
+# Use standard forward-slash paths inside the archive for cross-platform extraction.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Update)
+try {
+    foreach ($entry in @($archive.Entries)) {
+        if ($entry.FullName.Contains('\')) {
+            $normalized = $archive.CreateEntry($entry.FullName.Replace('\', '/'))
+            $normalized.LastWriteTime = $entry.LastWriteTime
+            $sourceStream = $entry.Open()
+            $targetStream = $normalized.Open()
+            try { $sourceStream.CopyTo($targetStream) }
+            finally { $sourceStream.Dispose(); $targetStream.Dispose() }
+            $entry.Delete()
+        }
+    }
+}
+finally { $archive.Dispose() }
 Remove-Item -Recurse -Force $stageDir
 
 $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()

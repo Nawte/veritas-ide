@@ -105,6 +105,29 @@ impl Transport {
     }
 }
 
+/// Windows installs npx as a .cmd launcher, which cannot be started by the bare name.
+fn mcp_command(command: &str) -> Command {
+    #[cfg(windows)]
+    if command.eq_ignore_ascii_case("npx") {
+        if let Some(path) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path) {
+                if dir.as_os_str().is_empty() {
+                    continue;
+                }
+                let exe = dir.join("npx.exe");
+                if exe.is_file() {
+                    return Command::new(exe);
+                }
+                let launcher = dir.join("npx.cmd");
+                if launcher.is_file() {
+                    return Command::new(launcher);
+                }
+            }
+        }
+    }
+    Command::new(command)
+}
+
 /// MCP client that exchanges newline-delimited JSON-RPC 2.0 messages with a child process.
 pub struct McpClient {
     transport: Mutex<Option<Transport>>,
@@ -124,7 +147,7 @@ impl McpClient {
 
     pub fn spawn(command: &str, args: &[String]) -> Result<Self> {
         ensure!(!command.trim().is_empty(), "MCP server command is empty");
-        let mut cmd = Command::new(command);
+        let mut cmd = mcp_command(command);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

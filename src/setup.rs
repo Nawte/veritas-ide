@@ -299,6 +299,7 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
             if cfg.privacy.data_sharing { "ON" } else { "OFF" },
             crate::ci_arch::status_badge(&cfg)
         )?;
+        write_timeout_note(writer, &cfg)?;
         if let Some(offer) = crate::feedback::starter_pack_notice(&cfg) {
             writeln!(writer, "  {}", offer)?;
         }
@@ -457,10 +458,14 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     // Step 2: Optional Curated Knowledge Pack API
     writeln!(writer, "\nStep 2/3 — Optional Curated Knowledge Pack API")?;
     writeln!(writer, "  Connect a local or remote Curated Knowledge Pack API for verified docs/code packs.")?;
-    writeln!(writer, "  Entry is $10 upfront, which includes $5 worth of API calls (1,000 pulls) — or")?;
-    writeln!(writer, "  2,000 pulls (2x boost) if you opt in to Data Sharing below.")?;
     if let Some(offer) = crate::feedback::starter_pack_notice(&cfg) {
         writeln!(writer, "  {}", offer)?;
+    } else {
+        writeln!(writer, "  Veritas IDE is free and open-source.")?;
+        writeln!(writer, "  Start with a 7-day free trial with 100 free Curated Knowledge Pack API calls")?;
+        writeln!(writer, "  before buying the $10 one-time Starter Pack.")?;
+        writeln!(writer, "  After the trial, the $10 one-time Starter Pack includes $5 of Curated Knowledge Pack API credit")?;
+        writeln!(writer, "  (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).")?;
     }
     let connect_api = parse_yes_no(
         &prompt_line(reader, writer, "Connect a Curated Knowledge Pack API? [y/N]", "n")?,
@@ -486,7 +491,7 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     writeln!(writer, "    Intelligence architecture (Ethics & Morals Foundation, Comprehension, Local Memory")?;
     writeln!(writer, "    Palace, Pattern Sovereignty, Metacognition, Fractal Compass, Cognitive Rated")?;
     writeln!(writer, "    Context) AND unlocks the 2x Curated Knowledge API boost (2,000 pulls instead of")?;
-    writeln!(writer, "    1,000 on the $10 upfront entry with $5 of included API calls).")?;
+    writeln!(writer, "    1,000 on the $10 one-time Starter Pack with $5 of included API calls after the trial).")?;
     writeln!(writer, "  - Strict boundary when ON — Outcome signal only: success/failure + short reason.")?;
     writeln!(writer, "    If a Curated Knowledge Pack API is connected, it receives only the outcome, a generic")?;
     writeln!(writer, "    reason category, the programming language, and the Veritas IDE version.")?;
@@ -516,6 +521,21 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     )?;
     writeln!(writer, "  Data Sharing : {}", if cfg.privacy.data_sharing { "ON" } else { "OFF" })?;
     writeln!(writer, "  Architecture : {}", crate::ci_arch::status_badge(&cfg))?;
+    write_timeout_note(writer, &cfg)?;
     writeln!(writer, "  Toggle anytime with: veritas-ide privacy data-sharing on|off  (or /privacy on|off)")?;
     Ok((path, cfg))
+}
+
+fn write_timeout_note<W: Write>(writer: &mut W, cfg: &AppConfig) -> Result<()> {
+    writeln!(
+        writer,
+        "  Local model timeout : {} seconds (default: {} seconds)",
+        cfg.local.timeout_secs,
+        crate::config::DEFAULT_LOCAL_TIMEOUT_SECS
+    )?;
+    writeln!(
+        writer,
+        "  Adjust for slower or faster hardware with: veritas-ide config set local.timeout_secs <seconds>"
+    )?;
+    Ok(())
 }
