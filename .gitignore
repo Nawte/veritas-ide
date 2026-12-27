@@ -1,0 +1,28 @@
+# Build output and release artifacts
+/target/
+/release-bundle/
+*.exe
+*.pdb
+*.zip
+
+# Local configuration, sessions, and secrets
+.env*
+.veritas/
+*.pem
+*.key
+
+# Internal development records
+/ops/
+/ops/snapshots/
+/ops/*.log
+/ops/bypass_clio.flag
+/artifacts/
+/reviews/
+/project_manifest.json
+*.log
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
