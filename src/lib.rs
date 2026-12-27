@@ -19,6 +19,7 @@ pub mod completions;
 pub mod console;
 pub mod rules;
 pub mod ci_arch;
+pub mod feedback;
 pub mod mentions;
 pub mod runner;
 pub mod setup;

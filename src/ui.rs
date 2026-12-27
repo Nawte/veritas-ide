@@ -592,6 +592,9 @@ impl Repl {
                     let cfg_path = crate::settings::config_path(&self.root)?;
                     crate::settings::save(&cfg_path, &self.config)?;
                     self.agent.set_app_config(self.config.clone());
+                    if !on {
+                        crate::feedback::cancel_pending(&self.root);
+                    }
                     format!(
                         "Data sharing is now {} ({}). Saved to {}.",
                         if on { "ON" } else { "OFF" },
@@ -1023,7 +1026,7 @@ impl Repl {
             P::Status => {
                 let summary = self.session.summary();
                 let backups = crate::undo::list(&self.root)?.iter().filter(|b| !b.undone).count();
-                Ok(format!(
+                let mut status = format!(
                     "{}\n{}\nSession ID: {}\nWorkspace: {}\nConfiguration: {}\nContext files: {}\nAvailable undo backups: {}\nTemplates: {}",
                     self.status_bar(),
                     crate::ide_cli::format_roles_summary(&self.config),
@@ -1033,7 +1036,12 @@ impl Repl {
                     self.context_files.len(),
                     backups,
                     crate::templates::TemplateStore::new(&self.root)?.list()?.len()
-                ))
+                );
+                if let Some(offer) = crate::feedback::starter_pack_notice(&self.config) {
+                    status.push('\n');
+                    status.push_str(&offer);
+                }
+                Ok(status)
             }
             P::Sessions => {
                 let list = SessionStore::for_workspace(&self.root)?.list()?;

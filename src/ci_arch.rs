@@ -292,7 +292,7 @@ fn load_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T> {
 
 fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let text = serde_json::to_string_pretty(value)? + "\n";
-    atomic_write(path, text.as_bytes(), false)
+    atomic_write(path, text.as_bytes(), true)
 }
 
 pub fn load_palace(root: &Path) -> Result<MemoryPalace> {
@@ -401,7 +401,46 @@ pub fn add_lesson(root: &Path, trigger: &str, lesson: &str, walked: bool) -> Res
         store.lessons.drain(0..excess);
     }
     save_json(&path, &store)?;
+    let meta_path = ci_path(root, "metacognition.json")?;
+    let previous = || MetacognitionStore {
+        lessons: store.lessons[..store.lessons.len() - 1].to_vec(),
+    };
+    let mut meta: MetacognitionStore = if meta_path.exists() {
+        load_json(&meta_path).unwrap_or_else(|_| previous())
+    } else {
+        previous()
+    };
+    meta.lessons.push(entry.clone());
+    trim_lessons(&mut meta);
+    save_json(&meta_path, &meta)?;
     Ok(entry)
+}
+
+fn trim_lessons(store: &mut MetacognitionStore) {
+    if store.lessons.len() > 200 {
+        let excess = store.lessons.len() - 200;
+        store.lessons.drain(0..excess);
+    }
+}
+
+/// Keep generic coding-turn outcomes in the local Metacognition store.
+pub fn record_metacognition_outcome(root: &Path, success: bool, reason: &str) -> Result<()> {
+    let path = ci_path(root, "metacognition.json")?;
+    let mut store: MetacognitionStore = if path.exists() {
+        load_json(&path)?
+    } else {
+        load_lessons(root)?
+    };
+    let reason = crate::feedback::sanitize_reason(success, reason);
+    store.lessons.push(LessonEntry {
+        id: uuid::Uuid::new_v4().to_string()[..8].to_string(),
+        trigger: "outcome".to_string(),
+        lesson: format!("{}: {}", if success { "Task completed" } else { "Task failed" }, reason),
+        walked: false,
+        created_at: Utc::now().to_rfc3339(),
+    });
+    trim_lessons(&mut store);
+    save_json(&path, &store)
 }
 
 /// Records outcomes from /run into Metacognition, Memory Palace, and Pattern Sovereignty
@@ -416,6 +455,17 @@ pub fn record_run_outcome(
     if !cfg.privacy.data_sharing {
         return Ok(());
     }
+    let local = record_local_run_outcome(root, command, exit_code, output_excerpt);
+    crate::feedback::report(root, cfg, exit_code == 0, output_excerpt, command, false);
+    local
+}
+
+fn record_local_run_outcome(
+    root: &Path,
+    command: &str,
+    exit_code: i32,
+    output_excerpt: &str,
+) -> Result<()> {
     let excerpt: String = output_excerpt.chars().take(280).collect();
     if exit_code != 0 {
         let _ = add_lesson(

@@ -59,7 +59,7 @@ pub fn run_workspace_command(root: &Path, command: &str) -> Result<RunRecord> {
 
     let path = last_run_path(&canonical)?;
     let json = serde_json::to_string_pretty(&record)? + "\n";
-    atomic_write(&path, json.as_bytes(), false)?;
+    atomic_write(&path, json.as_bytes(), true)?;
     Ok(record)
 }
 

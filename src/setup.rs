@@ -299,6 +299,9 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
             if cfg.privacy.data_sharing { "ON" } else { "OFF" },
             crate::ci_arch::status_badge(&cfg)
         )?;
+        if let Some(offer) = crate::feedback::starter_pack_notice(&cfg) {
+            writeln!(writer, "  {}", offer)?;
+        }
         return Ok((path, cfg));
     }
 
@@ -456,6 +459,9 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     writeln!(writer, "  Connect a local or remote Curated Knowledge Pack API for verified docs/code packs.")?;
     writeln!(writer, "  Entry is $10 upfront, which includes $5 worth of API calls (1,000 pulls) — or")?;
     writeln!(writer, "  2,000 pulls (2x boost) if you opt in to Data Sharing below.")?;
+    if let Some(offer) = crate::feedback::starter_pack_notice(&cfg) {
+        writeln!(writer, "  {}", offer)?;
+    }
     let connect_api = parse_yes_no(
         &prompt_line(reader, writer, "Connect a Curated Knowledge Pack API? [y/N]", "n")?,
         false,
@@ -482,6 +488,8 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     writeln!(writer, "    Context) AND unlocks the 2x Curated Knowledge API boost (2,000 pulls instead of")?;
     writeln!(writer, "    1,000 on the $10 upfront entry with $5 of included API calls).")?;
     writeln!(writer, "  - Strict boundary when ON — Outcome signal only: success/failure + short reason.")?;
+    writeln!(writer, "    If a Curated Knowledge Pack API is connected, it receives only the outcome, a generic")?;
+    writeln!(writer, "    reason category, the programming language, and the Veritas IDE version.")?;
     writeln!(writer, "    Never sends your code, prompts, project content, file paths, or personal details.")?;
     writeln!(writer, "    Everything else stays 100% local on your machine.")?;
     let share = parse_yes_no(
@@ -489,6 +497,9 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
         false,
     );
     cfg.privacy.data_sharing = share;
+    if !share {
+        crate::feedback::cancel_pending(root);
+    }
     cfg.privacy.setup_completed = true;
     cfg.privacy.telemetry = false;
 

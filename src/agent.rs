@@ -301,6 +301,30 @@ impl Agent {
     }
 
     pub async fn run_with_history(&mut self, prompt: &str, history: Vec<Message>) -> Result<AgentResult> {
+        let shared_at_start = self.app_config.privacy.data_sharing;
+        let first_edit = self.edits.len();
+        let result = self.run_with_history_inner(prompt, history).await;
+        if shared_at_start && self.app_config.privacy.data_sharing {
+            let (success, reason) = match &result {
+                Ok(r) if r.stop_reason == StopReason::MaxTurns => (false, "turn_limit".to_string()),
+                Ok(r) if r.final_response.trim().is_empty() => (false, "empty response".to_string()),
+                Ok(_) => (true, String::new()),
+                Err(e) => {
+                    let text = format!("{:#}", e);
+                    let category = crate::feedback::sanitize_reason(false, &text);
+                    (false, if category == "unspecified_failure" { "model_error".to_string() } else { category.to_string() })
+                }
+            };
+            let hint = self.edits.get(first_edit..)
+                .and_then(|e| e.first())
+                .map(|e| e.path.as_str())
+                .unwrap_or(prompt);
+            crate::feedback::report(&self.root, &self.app_config, success, &reason, hint, true);
+        }
+        result
+    }
+
+    async fn run_with_history_inner(&mut self, prompt: &str, history: Vec<Message>) -> Result<AgentResult> {
         let tools = self.tool_definitions().await?;
         let mut messages: Vec<Message> = history
             .into_iter()

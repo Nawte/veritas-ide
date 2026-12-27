@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for Continual Intelligence Veritas IDE (Per-User, No Admin Required)
 #define MyAppName "Veritas IDE"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Continual Intelligence"
 #define MyAppExeName "veritas-ide.exe"
 

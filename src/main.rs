@@ -7,6 +7,29 @@ use workspace::Workspace;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let result = run_main().await;
+    veritas_ide::feedback::flush();
+    result
+}
+
+fn report_cli_outcome(root: &std::path::Path, cfg: &config::AppConfig, result: &Result<String>, hint: &str) {
+    if !cfg.privacy.data_sharing {
+        return;
+    }
+    match result {
+        Ok(answer) if !answer.trim().is_empty() => {
+            veritas_ide::feedback::report(root, cfg, true, "", hint, true);
+        }
+        Ok(_) => veritas_ide::feedback::report(root, cfg, false, "empty response", hint, true),
+        Err(e) => {
+            let category = veritas_ide::feedback::sanitize_reason(false, &format!("{:#}", e));
+            let reason = if category == "unspecified_failure" { "model_error" } else { category };
+            veritas_ide::feedback::report(root, cfg, false, reason, hint, true);
+        }
+    }
+}
+
+async fn run_main() -> Result<()> {
     if veritas_ide::portable_cli::run_from_cli()? {
         return Ok(());
     }
@@ -249,6 +272,13 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
                     }
                 }
             });
+            let mut status = status;
+            if !veritas_ide::feedback::has_curated_key(&cfg) {
+                status["starter_pack"] = serde_json::json!({
+                    "description": "$10 one-time Starter Pack: includes $5 of Curated Knowledge Pack API credit (1,000 pulls, or 2,000 pulls when opt-in Data Sharing is ON).",
+                    "purchase_url": veritas_ide::feedback::STARTER_PACK_URL
+                });
+            }
             println!("{}", serde_json::to_string_pretty(&status)?);
         }
         cli::Commands::Models { discover } => {
@@ -307,8 +337,9 @@ You are Veritas IDE, a helpful coding assistant.", ci.system_block),
                 };
                 ("You are Veritas IDE, a helpful coding assistant.".to_string(), final_user)
             };
-            let answer = ask(provider.as_ref(), &model, &system, user_prompt).await?;
-            println!("{}", answer);
+            let answer = ask(provider.as_ref(), &model, &system, user_prompt).await;
+            report_cli_outcome(&root, &cfg, &answer, prompt);
+            println!("{}", answer?);
         }
         cli::Commands::Edit { file, instruction } => {
             let cfg = load_config(parsed)?;
@@ -323,7 +354,9 @@ You are Veritas IDE, a helpful coding assistant.", ci.system_block),
                 "Edit the supplied file according to the instruction. Return only the complete updated file content, without Markdown fences or explanations.",
                 format!("File: {}\nInstruction: {}\n\nCurrent content:\n{}", file, instruction, before),
             )
-            .await?;
+            .await;
+            report_cli_outcome(&root, &cfg, &after, file);
+            let after = after?;
             if after.is_empty() {
                 bail!("The model returned an empty file; no changes were written");
             }

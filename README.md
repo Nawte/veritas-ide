@@ -14,6 +14,8 @@ Veritas IDE is a free, open-source terminal coding assistant. Use the local mode
 3. Follow **`veritas-ide setup`** (the installer starts `veritas-ide setup --global` automatically).
 4. Open a new terminal in your project folder and run `veritas-ide repl`.
 
+Optional: [buy the $10 one-time Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00) for $5 of Curated Knowledge Pack API credit (1,000 pulls, or 2,000 pulls with opt-in Data Sharing ON).
+
 The installer is per-user and needs no administrator rights. To verify your download, compare the output of `Get-FileHash .\veritas-ide-windows-x64.zip -Algorithm SHA256` with the published `.sha256` file. See [installer/INSTALL.md](installer/INSTALL.md) for installation and uninstall details (in the downloaded zip, this file is `INSTALL.md`).
 
 ### Build from source
@@ -48,7 +50,7 @@ veritas-ide repl
 
 This is plain private direct-model mode: the CI architecture is bypassed, and with a local model nothing leaves your machine. In the interactive session, ask:
 
-``text
+```text
 Build a small Python command-line to-do list that stores tasks in a JSON file, with add, list, and done commands.
 ```
 
@@ -78,7 +80,7 @@ You can also connect the optional **Curated Knowledge Pack API** during `veritas
 
 On the same hardware and with the same model, ask for a follow-up:
 
-``text
+```text
 Add due dates and filtering to the to-do list, keep the existing commands working, and add tests.
 ```
 
@@ -88,8 +90,19 @@ See the difference in speed, continuity, and fewer dead ends yourself — no mar
 
 - **Telemetry is permanently OFF** and cannot be enabled.
 - **Data Sharing is OFF by default.**
-- **When Data Sharing is OFF**, the CI architecture is bypassed and Veritas IDE does not contact the Curated Knowledge Pack API.
-- **When you opt ON**, the only feedback intended for improving the curated stack is the minimal outcome signal (**success/failure + short reason**). In v1.0.0, run outcomes and lessons are recorded locally; this release does not yet transmit outcome feedback to a server.
+- **When Data Sharing is OFF (the default)**, Veritas IDE sends **zero feedback and zero other traffic to the Curated Knowledge Pack API**. The CI architecture is bypassed. With a local model and no other external services selected, there is zero network traffic.
+- **When you opt ON** and have connected a Curated Knowledge Pack API, Veritas IDE sends a best-effort background HTTP POST to `<curated API URL>/v1/feedback` after a coding turn, chat, edit, or run command. The request times out after 2 seconds. Its JSON body contains **only these four fields**, for example:
+
+  ```json
+  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.1"}
+  ```
+
+  - `outcome`: `success` or `failure`.
+  - `reason`: a short category chosen from a fixed list, such as `completed`, `compile_error`, `test_failure`, `timeout`, or `unspecified_failure`.
+  - `language`: a generic programming language, such as `rust`, `python`, `go`, or `unknown`.
+  - `version`: the Veritas IDE version.
+
+  The feedback request does not include your API key. If no Curated Knowledge Pack API is connected, no feedback is sent. Lessons and outcomes are also kept locally in `.veritas/ci/metacognition.json` (and `.veritas/ci/lessons.json`) when Data Sharing is ON.
 - Veritas IDE's feedback never includes **your code, prompts, project content, file paths, or personal details**.
 
 Other connections happen only for features you choose:
@@ -130,11 +143,9 @@ Frontier API keys can be supplied through `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 
 ## Curated Knowledge Pack Access & Optional Support
 
-**Veritas IDE itself is free.** The optional **$10 Starter Pack** for the Curated Knowledge Pack API includes **$5 worth of API calls = 1,000 pulls**, or **2,000 pulls** with Data Sharing ON.
+**Veritas IDE itself is free.** The optional **$10 one-time Starter Pack** includes **$5 of Curated Knowledge Pack API credit** (**1,000 pulls**, or **2,000 pulls** with opt-in Data Sharing ON).
 
-> **Starter Pack purchase: Coming soon.** The purchase link will be added here when it is available.
->
-> <!-- Starter Pack purchase link slot -->
+> **[Buy the $10 Starter Pack](https://buy.stripe.com/dRm6oGdfwbuncLW4PcbMQ00)**
 
 If Veritas IDE is useful to you, optional donations to support development are welcome. A donation link will be added here when available. Donations are never required to use the IDE.
 
@@ -149,7 +160,7 @@ Veritas IDE was itself built over **15 phases** with a local Gemma 4B model as t
 | Local Gemma 4B tokens | **2,228,529** (**$0.00**) |
 | Escalation tokens | **12,336** |
 
-The automated test suite for v1.0.0 passed **145/145 tests** (one additional live test is ignored by default). The figures above cover the original 15-phase build, not the later feature additions.
+The automated test suite for v1.0.1 passed **151/151 tests** (one additional live test is ignored by default). The figures above cover the original 15-phase build, not the later feature additions.
 
 ## Features & Command Reference
 
@@ -240,7 +251,7 @@ veritas-ide completions fish
 
 Type `/help` in `veritas-ide repl` for the full list.
 
-``text
+```text
 /save  /export  /import  /clear  /sessions  /open  /rename  /search  /history
 /model  /provider  /status  /setup  /privacy  /ci  /senior-dev  /escalate
 /files  /read  /diff  /apply  /review  /undo  /context  /rules

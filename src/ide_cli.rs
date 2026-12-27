@@ -387,6 +387,7 @@ pub async fn run_from_cli() -> Result<bool> {
             let _ = ci_arch::record_run_outcome(&root, &cfg, &cmd, rec.exit_code, &combined);
             println!("{}", runner::format_run_record(&rec));
             if rec.exit_code != 0 {
+                crate::feedback::flush();
                 std::process::exit(rec.exit_code);
             }
         }
@@ -451,6 +452,9 @@ pub async fn run_from_cli() -> Result<bool> {
                 cfg.privacy.data_sharing = on;
                 cfg.privacy.telemetry = false;
                 settings::save(&path, &cfg)?;
+                if !on {
+                    crate::feedback::cancel_pending(&root);
+                }
                 println!(
                     "Data sharing is now {} ({}) — saved to {}",
                     if on { "ON" } else { "OFF" },
