@@ -84,7 +84,7 @@ fn default_base_url() -> String {
 fn default_model() -> String {
     "google/gemma-4-e4b".to_string()
 }
-pub const DEFAULT_LOCAL_TIMEOUT_SECS: u64 = 60;
+pub const DEFAULT_LOCAL_TIMEOUT_SECS: u64 = 300;
 
 pub fn parse_local_timeout(input: &str) -> anyhow::Result<u64> {
     let input = input.trim();
@@ -351,7 +351,7 @@ mod tests {
         let cfg = LocalModelConfig::default();
         assert_eq!(cfg.base_url, "http://127.0.0.1:1234/v1");
         assert_eq!(cfg.model, "google/gemma-4-e4b");
-        assert_eq!(cfg.timeout_secs, 60);
+        assert_eq!(cfg.timeout_secs, 300);
     }
 
     #[test]
@@ -502,9 +502,9 @@ mod tests {
 
     #[test]
     fn test_local_timeout_default_and_toml_override() -> anyhow::Result<()> {
-        assert_eq!(AppConfig::default().local.timeout_secs, 60);
-        assert_eq!(AppConfig::from_toml_str("")?.local.timeout_secs, 60);
-        assert_eq!(AppConfig::from_toml_str("[local]\nmodel = \"test\"")?.local.timeout_secs, 60);
+        assert_eq!(AppConfig::default().local.timeout_secs, 300);
+        assert_eq!(AppConfig::from_toml_str("")?.local.timeout_secs, 300);
+        assert_eq!(AppConfig::from_toml_str("[local]\nmodel = \"test\"")?.local.timeout_secs, 300);
 
         let path = setup_temp_file("[local]\ntimeout_secs = 300\n")?;
         let mut config = AppConfig::load_from_file(&path)?;
@@ -519,6 +519,17 @@ mod tests {
         fs::write(&path, "[local]\ntimeout_secs = 0\n")?;
         assert!(AppConfig::load_from_file(&path).is_err());
         fs::remove_file(&path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_local_timeout_explicit_sixty_and_environment_override() -> anyhow::Result<()> {
+        let mut config = AppConfig::from_toml_str("[local]\ntimeout_secs = 60\n")?;
+        assert_eq!(config.local.timeout_secs, 60);
+        let env = HashMap::from([("LOCAL_TIMEOUT_SECS".to_string(), "420".to_string())]);
+        config.apply_env_from_map(&env);
+        assert_eq!(config.local.timeout_secs, 420);
+        assert_eq!(crate::agent::AgentConfig::default().provider_timeout.as_secs(), 300);
         Ok(())
     }
 

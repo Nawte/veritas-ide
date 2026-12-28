@@ -735,6 +735,7 @@ mod tests {
                 tool_calls: vec![],
                 usage: crate::provider::TokenUsage::default(),
                 latency_ms: 0,
+                finish_reason: None,
             })
         }
         async fn list_models(&self) -> Result<Vec<String>, crate::provider::ProviderError> {

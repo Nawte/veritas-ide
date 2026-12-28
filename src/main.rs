@@ -241,7 +241,7 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
                 "local_model": cfg.local.model,
                 "local_timeout_secs": cfg.local.timeout_secs,
                 "local_timeout_default_secs": veritas_ide::config::DEFAULT_LOCAL_TIMEOUT_SECS,
-                "local_timeout_help": "Local model timeout defaults to 60 seconds. Adjust for slower or faster hardware with: veritas-ide config set local.timeout_secs <seconds>. LOCAL_TIMEOUT_SECS overrides it for the current session.",
+                "local_timeout_help": "Local model timeout defaults to 300 seconds. Adjust for slower or faster hardware with: veritas-ide config set local.timeout_secs <seconds>. LOCAL_TIMEOUT_SECS overrides it for the current session.",
                 "frontier_default_provider": cfg.frontier.default_provider,
                 "frontier_credentials_configured": {
                     "openai": configured(&cfg.frontier.openai_key),
@@ -354,28 +354,20 @@ You are Veritas IDE, a helpful coding assistant.", ci.system_block),
         cli::Commands::Edit { file, instruction } => {
             let cfg = load_config(parsed)?;
             let root = parsed.workspace.canonicalize()?;
-            let ws = Workspace::new(&root)?;
-            let path = agent::checked_path(&root, file)?;
-            let before = std::fs::read_to_string(&path)?;
             let (provider, model) = selected_provider(parsed, &cfg)?;
-            let after = ask(
+            let apply = std::env::var("VERITAS_ALLOW_WRITE").as_deref() == Ok("1");
+            let result = veritas_ide::edit::run_edit(
+                &root,
+                &cfg,
                 provider.as_ref(),
                 &model,
-                "Edit the supplied file according to the instruction. Return only the complete updated file content, without Markdown fences or explanations.",
-                format!("File: {}\nInstruction: {}\n\nCurrent content:\n{}", file, instruction, before),
+                file,
+                instruction,
+                apply,
             )
-            .await;
-            report_cli_outcome(&root, &cfg, &after, file);
-            let after = after?;
-            if after.is_empty() {
-                bail!("The model returned an empty file; no changes were written");
-            }
-            println!("{}", Workspace::unified_diff(&before, &after, file));
-            if std::env::var("VERITAS_ALLOW_WRITE").as_deref() == Ok("1") {
-                if std::fs::read_to_string(&path)? != before {
-                    bail!("The file changed while the edit was being generated; no changes were written");
-                }
-                ws.write_atomic_with_backup(file, &after)?;
+            .await?;
+            println!("{}", Workspace::unified_diff(&result.before, &result.after, file));
+            if result.applied {
                 println!("Applied edit to {}", file);
             } else {
                 println!("Preview only. Set VERITAS_ALLOW_WRITE=1 to apply the edit.");
@@ -422,8 +414,6 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use uuid::Uuid;
-    // Import provider components for testing
-    use veritas_ide::provider::{AiProvider, CompletionRequest, ProviderError};
 
     // Helper function to create a mock API client for testing purposes
     fn setup_mock_client() -> ContextApiClient {

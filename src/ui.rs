@@ -1163,6 +1163,7 @@ mod tests {
                 tool_calls: vec![],
                 usage: TokenUsage::default(),
                 latency_ms: 0,
+                finish_reason: None,
             })
         }
         async fn list_models(&self) -> Result<Vec<String>, ProviderError> { Ok(vec![]) }

@@ -58,6 +58,7 @@ impl AiProvider for CaptureProvider {
             usage: TokenUsage { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
             model: request.model.clone(),
             latency_ms: 1,
+            finish_reason: None,
         })
     }
 

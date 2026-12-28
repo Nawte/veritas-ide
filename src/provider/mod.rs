@@ -99,6 +99,17 @@ pub struct CompletionResponse {
     pub tool_calls: Vec<ToolCall>,
     pub usage: TokenUsage,
     pub latency_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+}
+
+impl CompletionResponse {
+    pub fn is_truncated(&self) -> bool {
+        matches!(
+            self.finish_reason.as_deref().map(str::to_ascii_lowercase).as_deref(),
+            Some("length" | "max_tokens" | "max_output_tokens" | "model_context_window_exceeded")
+        )
+    }
 }
 
 // --- Error Handling ---
@@ -183,9 +194,7 @@ pub mod frontier;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::frontier::*;
     use serde_json::json;
-    use std::time::Duration;
 
     // --- Serialization Tests ---
 

@@ -4,6 +4,13 @@
 
 Veritas IDE is a free, open-source terminal coding assistant. Use the local model you already run, optionally bring in a frontier model as a senior developer, and compare plain model chat against Skippy's 7-layer Continual Intelligence (CI) architecture on your own hardware.
 
+## What's new in v1.0.3
+
+- **More reliable local agent:** `veritas-ide agent` accepts native tool calls, text-based tool calls, and labeled code blocks. An empty or truncated response is retried once without native tool calling; if the model still produces no usable output, the command exits with an error.
+- **Opt-in context for single-file edits:** with Data Sharing ON, `veritas-ide edit` uses the 7-layer Continual Intelligence stack and the Curated Knowledge Pack API, and sends the same anonymous four-field outcome signal. With Data Sharing OFF (the default), editing stays local.
+- **Longer default local model timeout:** 300 seconds (5 minutes) by default.
+- **Protection against incomplete writes:** `edit` and `agent` reject truncated or malformed generated files and remove isolated trailing model control tokens.
+
 ## What's new in v1.0.2
 
 - **Built-in REA MCP preset:** optionally enable local software and binary analysis with `veritas-ide mcp enable rea` (requires Node.js). See [MCP presets](#mcp-servers-and-the-rea-preset).
@@ -100,7 +107,7 @@ See the difference in speed, continuity, and fewer dead ends yourself — no mar
 - **When you opt ON** and have connected a Curated Knowledge Pack API, Veritas IDE sends a best-effort background HTTP POST to `<curated API URL>/v1/feedback` after a coding turn, chat, edit, or run command. The request times out after 2 seconds. Its JSON body contains **only these four fields**, for example:
 
   ```json
-  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.2"}
+  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.3"}
   ```
 
   - `outcome`: `success` or `failure`.
@@ -272,7 +279,7 @@ veritas-ide completions fish
 
 ### Local model timeout
 
-Local model requests time out after **60 seconds** by default. Increase this value for slower hardware or larger models, or decrease it for faster hardware. The timeout must be a positive whole number of seconds.
+Local model requests time out after **300 seconds** (5 minutes) by default. Increase this value for slower hardware or larger models, or decrease it for faster hardware. The timeout must be a positive whole number of seconds.
 
 ```text
 veritas-ide config get local.timeout_secs
@@ -287,9 +294,9 @@ You can also edit the workspace `.veritas/config.toml` or the global `%APPDATA%\
 timeout_secs = 300
 ```
 
-To override the saved value temporarily, set `LOCAL_TIMEOUT_SECS` (PowerShell: `$env:LOCAL_TIMEOUT_SECS = "300"`). Precedence, highest first: `LOCAL_TIMEOUT_SECS`, an explicit `VERITAS_CONFIG` file, workspace configuration, global configuration, then the 60-second default. An explicit `VERITAS_CONFIG` file replaces both workspace and global files. Invalid environment overrides are ignored. `config get` shows the saved value; `veritas-ide status` shows the effective timeout, including any environment override.
+To override the saved value temporarily, set `LOCAL_TIMEOUT_SECS` (PowerShell: `$env:LOCAL_TIMEOUT_SECS = "300"`). Precedence, highest first: `LOCAL_TIMEOUT_SECS`, an explicit `VERITAS_CONFIG` file, workspace configuration, global configuration, then the 300-second default. An explicit `VERITAS_CONFIG` file replaces both workspace and global files. Invalid environment overrides are ignored. `config get` shows the saved value; `veritas-ide status` shows the effective timeout, including any environment override.
 
-Previously saved configuration files keep their stored timeout. If an older installation still uses 120 seconds, run `veritas-ide config set local.timeout_secs 60` to apply the new default.
+Previously saved configuration files keep their stored timeout. If an older installation still uses 60 or 120 seconds, run `veritas-ide config set local.timeout_secs 300` to apply the new default.
 
 ### Interactive commands and shortcuts
 

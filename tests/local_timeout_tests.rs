@@ -56,10 +56,10 @@ impl Drop for Fixture {
 #[test]
 fn default_timeout_is_sixty_seconds() {
     let f = Fixture::new();
-    assert_eq!(f.ok(&["config", "get", "local.timeout_secs"], &[]).trim(), "60");
-    assert_eq!(f.status(&[]), 60);
+    assert_eq!(f.ok(&["config", "get", "local.timeout_secs"], &[]).trim(), "300");
+    assert_eq!(f.status(&[]), 300);
     let setup = f.ok(&["setup", "--defaults", "--skip-probe"], &[]);
-    assert!(setup.contains("Local model timeout : 60 seconds (default: 60 seconds)"), "{setup}");
+    assert!(setup.contains("Local model timeout : 300 seconds (default: 300 seconds)"), "{setup}");
     assert!(setup.contains("veritas-ide config set local.timeout_secs"));
 }
 

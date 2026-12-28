@@ -177,7 +177,11 @@ pub(crate) fn parse_openai(
         .get("message")
         .filter(|m| m.is_object())
         .ok_or_else(|| parse_error("Completion response has no message"))?;
-    let content = match &message["content"] {
+    let truncated = choice["finish_reason"]
+        .as_str()
+        .map(|r| matches!(r.to_ascii_lowercase().as_str(), "length" | "max_tokens" | "max_output_tokens"))
+        .unwrap_or(false);
+    let mut content = match &message["content"] {
         Value::String(s) => s.clone(),
         Value::Null => message["refusal"].as_str().unwrap_or("").to_string(),
         Value::Array(parts) => parts
@@ -191,11 +195,37 @@ pub(crate) fn parse_openai(
             ))
         }
     };
+    // Some local servers place a completed tool call in a separate reasoning
+    // field. Recover only an explicit tool-call object, never reasoning prose.
+    if content.trim().is_empty()
+        && !truncated
+        && message["tool_calls"].as_array().map(|c| c.is_empty()).unwrap_or(true)
+        && choice["tool_calls"].is_null()
+    {
+        for field in ["reasoning_content", "reasoning"] {
+            if let Some(reasoning) = message[field].as_str() {
+                let candidate = reasoning.trim();
+                if let Ok(v) = serde_json::from_str::<Value>(candidate) {
+                    if v.get("tool_call").map(Value::is_object).unwrap_or(false) {
+                        content = candidate.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     let mut tool_calls = Vec::new();
-    let calls = if !message["tool_calls"].is_null() {
+    let legacy;
+    let calls = if message["tool_calls"].as_array().map(|c| !c.is_empty()).unwrap_or(!message["tool_calls"].is_null()) {
         &message["tool_calls"]
-    } else {
+    } else if !choice["tool_calls"].is_null() {
         &choice["tool_calls"]
+    } else if message["function_call"].is_object() {
+        legacy = Value::Array(vec![message["function_call"].clone()]);
+        &legacy
+    } else {
+        &Value::Null
     };
     if !calls.is_null() {
         let calls = calls
@@ -218,8 +248,12 @@ pub(crate) fn parse_openai(
             };
             let arguments = match raw {
                 Value::String(s) if s.trim().is_empty() => json!({}),
-                Value::String(s) => serde_json::from_str(s)
-                    .map_err(|e| parse_error(format!("Invalid tool call arguments: {}", e)))?,
+                Value::String(s) => match serde_json::from_str(s) {
+                    Ok(v) => v,
+                    // Keep the truncation signal so callers can report or retry it.
+                    Err(_) if truncated => Value::Null,
+                    Err(e) => return Err(parse_error(format!("Invalid tool call arguments: {}", e))),
+                },
                 Value::Null => json!({}),
                 other => other.clone(),
             };
@@ -248,6 +282,7 @@ pub(crate) fn parse_openai(
             &u["total_tokens"],
         ),
         latency_ms: 0,
+        finish_reason: choice["finish_reason"].as_str().map(str::to_string),
     })
 }
 
@@ -380,6 +415,7 @@ fn parse_anthropic(value: &Value, fallback: &str) -> Result<CompletionResponse, 
         tool_calls,
         usage: usage(prompt, count(&u["output_tokens"]), &Value::Null),
         latency_ms: 0,
+        finish_reason: value["stop_reason"].as_str().map(str::to_string),
     })
 }
 
@@ -508,6 +544,7 @@ fn parse_gemini(value: &Value, fallback: &str) -> Result<CompletionResponse, Pro
         tool_calls,
         usage: usage(prompt, completion, &u["totalTokenCount"]),
         latency_ms: 0,
+        finish_reason: candidate["finishReason"].as_str().map(str::to_string),
     })
 }
 

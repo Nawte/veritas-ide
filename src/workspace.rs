@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -185,31 +185,10 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::anyhow;
     use std::env;
     use std::fs;
     use std::path::PathBuf;
     use uuid::Uuid;
-
-    // Helper function to set up a workspace in a temporary directory.
-    fn setup_workspace(initial_files: &[(&str, &str)]) -> anyhow::Result<(Workspace, PathBuf)> {
-        let temp_dir = env::temp_dir().join(format!("veritas_test_{}", Uuid::new_v4()));
-        fs::create_dir_all(&temp_dir)?;
-
-        // Use the actual path for canonicalization in Workspace::new
-        let ws = Workspace::new(temp_dir.as_path())?;
-
-        for (rel_path, content) in initial_files {
-            let full_path = temp_dir.join(PathBuf::from(rel_path));
-            if let Some(parent) = full_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&full_path, content)?;
-        }
-
-        Ok((ws, temp_dir))
-    }
-
 
     #[test]
     fn test_new_and_root() -> anyhow::Result<()> {

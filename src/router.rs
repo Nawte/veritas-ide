@@ -15,6 +15,7 @@ pub struct RouterStats {
 
 /// The Model Router handles selecting the optimal AI provider based on configuration and request complexity.
 pub struct ModelRouter {
+    #[allow(dead_code)] // Retained as part of the router's stored configuration.
     config: AppConfig,
     stats: Arc<tokio::sync::Mutex<RouterStats>>,
     local_provider: Box<dyn AiProvider>,
@@ -172,7 +173,7 @@ mod tests {
         fn name(&self) -> &str { self.name }
         
         async fn complete(&self, _req: &CompletionRequest) -> Result<crate::provider::CompletionResponse, crate::provider::ProviderError> {
-            let mut fail_attempt = self.fail_on_attempt.lock().await;
+            let fail_attempt = self.fail_on_attempt.lock().await;
             let current_attempt = *self.success_count.lock().await + 1;
 
             if let Some(failure_point) = *fail_attempt {
@@ -190,6 +191,7 @@ mod tests {
                 tool_calls: vec![],
                 usage: crate::provider::TokenUsage::default(),
                 latency_ms: 10,
+                finish_reason: None,
             })
         }
 

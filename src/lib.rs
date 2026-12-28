@@ -1,4 +1,7 @@
 pub mod agent;
+pub mod agent_fallback;
+pub mod edit;
+pub mod output_guard;
 pub mod cli;
 pub mod config;
 pub mod context_api;

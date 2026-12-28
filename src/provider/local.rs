@@ -254,4 +254,56 @@ mod tests {
         assert!(matches!(error, ProviderError::Parse(_)));
         server.join().unwrap();
     }
+
+    #[tokio::test]
+    async fn test_local_preserves_length_finish_reason() {
+        let (url, server) = serve(
+            200,
+            json!({"choices": [{
+                "finish_reason": "length",
+                "message": {"role": "assistant", "content": "fn main() {"}
+            }]}),
+        );
+        let provider = setup_mock_provider(&url);
+        let response = provider.complete(&CompletionRequest::default()).await.unwrap();
+        assert_eq!(response.finish_reason.as_deref(), Some("length"));
+        assert!(response.is_truncated());
+        assert!(crate::output_guard::check_finish(&response).unwrap_err().to_string().contains("token limit"));
+        server.join().unwrap();
+
+        let (url, server) = serve(
+            200,
+            json!({"choices": [{
+                "finish_reason": "length",
+                "message": {"role": "assistant", "content": null,
+                    "tool_calls": [{"id":"c1","function":{"name":"write_file","arguments":"{\"path\":"}}]}
+            }]}),
+        );
+        let provider = setup_mock_provider(&url);
+        let response = provider.complete(&CompletionRequest::default()).await.unwrap();
+        assert!(response.is_truncated());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn test_recovers_only_explicit_tool_calls_from_reasoning() {
+        let explicit = json!({"choices":[{"finish_reason":"stop","message":{
+            "content":"",
+            "reasoning_content":"{\"tool_call\":{\"name\":\"list_files\",\"arguments\":{}}}"
+        }}]});
+        let parsed = parse_openai(&explicit, "test").unwrap();
+        assert!(parsed.content.contains("list_files"));
+
+        let prose = json!({"choices":[{"finish_reason":"stop","message":{
+            "content":"",
+            "reasoning_content":"I should think about this."
+        }}]});
+        assert!(parse_openai(&prose, "test").unwrap().content.is_empty());
+
+        let legacy = json!({"choices":[{"finish_reason":"function_call","message":{
+            "content":null,
+            "function_call":{"name":"list_files","arguments":"{}"}
+        }}]});
+        assert_eq!(parse_openai(&legacy, "test").unwrap().tool_calls[0].name, "list_files");
+    }
 }

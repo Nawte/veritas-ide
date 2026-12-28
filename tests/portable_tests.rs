@@ -279,7 +279,7 @@ fn config_merge_set_and_validation() {
 
     ok(&a, &["config", "import", incoming.to_str().unwrap()]);
     let c = settings::load_file(&path).unwrap();
-    assert_eq!(c.local.timeout_secs, 60);
+    assert_eq!(c.local.timeout_secs, 300);
     assert_eq!(c.curated_api.specialty, "rust");
     assert_eq!(c.frontier.xai_key.unwrap().expose(), "dummy-xai-secret");
 
@@ -513,6 +513,7 @@ impl AiProvider for Mock {
             tool_calls: vec![],
             usage: Default::default(),
             latency_ms: 0,
+            finish_reason: None,
         })
     }
     async fn list_models(&self) -> Result<Vec<String>, ProviderError> {

@@ -48,6 +48,7 @@ pub fn sanitize_reason(success: bool, raw: &str) -> &'static str {
     }
     let lower = raw.to_ascii_lowercase();
     const CATEGORIES: &[(&str, &[&str])] = &[
+        ("model_error", &["truncated", "token limit", "unclosed markdown", "unbalanced braces", "leaked control token", "unterminated string"]),
         ("timeout", &["timed out", "timeout", "time out"]),
         ("turn_limit", &["turn_limit", "maximum turns", "max turns"]),
         ("permission_denied", &["permission denied", "access is denied", "access denied", "permission_denied"]),
@@ -137,6 +138,19 @@ fn normalize_language(language: &str) -> &'static str {
         "ruby", "powershell", "shell", "sql",
     ];
     ALLOWED.iter().copied().find(|l| *l == language).unwrap_or("unknown")
+}
+
+/// Determine a generic language from the target file's extension first.
+pub fn file_language(root: &Path, file: &str) -> &'static str {
+    let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    if let Some((_, ext)) = base.rsplit_once('.') {
+        let ext = ext.to_ascii_lowercase();
+        let probe = format!("file.{}", ext);
+        if let Some(lang) = language_from_hint(&probe) {
+            return lang;
+        }
+    }
+    detect_language(root, file)
 }
 
 /// Determine only a generic language, locally.

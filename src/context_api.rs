@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use reqwest::Client;
 
@@ -228,7 +228,6 @@ impl ContextPacker {
 
             let truncated_code = Self::take_chars(code_context, effective_code_limit);
             packed_content.push_str(&format!("{}{}\n", code_header, truncated_code));
-            current_char_count += code_header.len() + truncated_code.chars().count();
         }
 
         // Final check to ensure we didn't exceed the total limit (should be handled by logic above)
