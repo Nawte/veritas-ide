@@ -37,6 +37,24 @@ impl MentionResolution {
 
 /// Parses and resolves @file:<path>, @folder:<path>, @git, @errors, and @<existing/path> mentions.
 pub fn resolve_mentions(root: &Path, prompt: &str) -> Result<MentionResolution> {
+    resolve_mentions_inner(root, prompt, None)
+}
+
+/// With Data Sharing ON, explicit mentions use the configured context budget.
+/// Private direct-model mode retains its existing mention limits.
+pub fn resolve_mentions_for_config(
+    root: &Path,
+    prompt: &str,
+    cfg: &crate::config::AppConfig,
+) -> Result<MentionResolution> {
+    if cfg.privacy.data_sharing {
+        resolve_mentions_inner(root, prompt, Some(cfg.context_budget().local))
+    } else {
+        resolve_mentions(root, prompt)
+    }
+}
+
+fn resolve_mentions_inner(root: &Path, prompt: &str, budget: Option<usize>) -> Result<MentionResolution> {
     let ws = Workspace::new(root)?;
     let mut out = MentionResolution::default();
     let mut seen = std::collections::HashSet::new();
@@ -54,7 +72,7 @@ pub fn resolve_mentions(root: &Path, prompt: &str) -> Result<MentionResolution> 
         if body.eq_ignore_ascii_case("git") {
             let status = runner::git_status(root).unwrap_or_else(|e| format!("git status unavailable: {}", e));
             let diff = runner::git_diff(root, false).unwrap_or_else(|e| format!("git diff unavailable: {}", e));
-            let diff_cut: String = diff.chars().take(3500).collect();
+            let diff_cut: String = diff.chars().take(budget.unwrap_or(3500)).collect();
             out.mentions.push(ResolvedMention {
                 token: token.to_string(),
                 label: "@git (status & diff)".to_string(),
@@ -70,8 +88,8 @@ pub fn resolve_mentions(root: &Path, prompt: &str) -> Result<MentionResolution> 
                         "Command: {}\nExit code: {}\nStdout:\n{}\nStderr:\n{}",
                         last.command,
                         last.exit_code,
-                        last.stdout.chars().take(1800).collect::<String>(),
-                        last.stderr.chars().take(1800).collect::<String>()
+                        last.stdout.chars().take(budget.map(|b| if b == usize::MAX { b } else { b / 2 }).unwrap_or(1800)).collect::<String>(),
+                        last.stderr.chars().take(budget.map(|b| if b == usize::MAX { b } else { b / 2 }).unwrap_or(1800)).collect::<String>()
                     );
                     out.mentions.push(ResolvedMention {
                         token: token.to_string(),
@@ -96,7 +114,7 @@ pub fn resolve_mentions(root: &Path, prompt: &str) -> Result<MentionResolution> 
                         .into_iter()
                         .filter(|p| rel.is_empty() || p.starts_with(prefix))
                         .map(|p| p.to_string_lossy().replace('\\', "/"))
-                        .take(100)
+                        .take(if budget == Some(usize::MAX) { usize::MAX } else { 100 })
                         .collect();
                     out.mentions.push(ResolvedMention {
                         token: token.to_string(),
@@ -128,11 +146,11 @@ pub fn resolve_mentions(root: &Path, prompt: &str) -> Result<MentionResolution> 
                 if ws.is_ignored(rel_path, false) {
                     out.warnings.push(format!("{}: excluded by .veritasignore", token));
                 } else {
-                    let content = ws.read_numbered(candidate, Some(1), Some(200))?;
+                    let content = ws.read_numbered(candidate, Some(1), if budget.is_some() { None } else { Some(200) })?;
                     out.mentions.push(ResolvedMention {
                         token: token.to_string(),
                         label: format!("@file:{}", candidate),
-                        content: content.chars().take(4000).collect(),
+                        content: content.chars().take(budget.unwrap_or(4000)).collect(),
                     });
                 }
             }

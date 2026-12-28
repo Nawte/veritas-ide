@@ -69,64 +69,42 @@ async fn run_edit_inner(
             .flatten()
             .filter(|r| r.exit_code != 0)
             .map(|r| crate::runner::format_run_record(&r));
-        let mentions = crate::mentions::resolve_mentions(root, instruction)
+        let mentions = crate::mentions::resolve_mentions_for_config(root, instruction, cfg)
             .unwrap_or_default()
             .format_context();
 
-        let curated_text = if cfg.curated_api.enabled {
+        let curated = if cfg.curated_api.enabled {
             let client = crate::context_api::ContextApiClient::new(
                 &cfg.curated_api.base_url,
-                cfg.curated_api.api_key.clone(),
+                cfg.curated_api.resolve_api_key(),
             )
             .with_data_share_opt_in(true);
             // Only fixed vocabulary leaves the machine: no file contents or paths.
             let local_terms = format!("{} {} {}", language, instruction, before);
             let query = crate::context_api::private_curated_query(&local_terms);
             match client.query(&curated_specialty(cfg, language), &query).await {
-                Ok(resp) => {
-                    let parts: Vec<String> = [resp.doc_context, resp.code_context]
-                        .into_iter()
-                        .flatten()
-                        .filter(|s| !s.trim().is_empty())
-                        .collect();
-                    if parts.is_empty() {
-                        None
-                    } else {
-                        Some(parts.join("\n\n"))
-                    }
-                }
+                Ok(resp) => crate::ci_arch::CuratedContext::from_response(resp),
                 Err(e) => {
                     eprintln!("Curated context unavailable; continuing with local editing. ({})", e);
-                    None
+                    crate::ci_arch::CuratedContext::default()
                 }
             }
         } else {
-            None
+            crate::ci_arch::CuratedContext::default()
         };
 
         let ci_prompt = format!("{} {}", language, instruction);
-        match crate::ci_arch::build_turn_context(
+        match crate::ci_arch::build_turn_context_with_curated(
             root,
             cfg,
             &ci_prompt,
             &project_rules,
             if mentions.is_empty() { None } else { Some(mentions.as_str()) },
             last_err.as_deref(),
-            curated_text.as_deref(),
+            &curated,
         )? {
             crate::ci_arch::CiOutcome::Active(ci) => {
-                let mut system = format!("{}\n\n{}", ci.system_block, EDIT_INSTRUCTION);
-                // The rated-context budget may omit curated material. Keep the
-                // fetched reference available, clearly marked as unverified.
-                if let Some(curated) = curated_text.as_deref() {
-                    if !ci.rated_items.iter().any(|item| item.source == "CuratedKnowledgeAPI") {
-                        system.push_str(&format!(
-                            "\n\n[CuratedKnowledgeAPI — UNVERIFIED UNTIL WALKED LOCALLY]\n{}",
-                            curated.chars().take(1600).collect::<String>()
-                        ));
-                    }
-                }
-                system
+                format!("{}\n\n{}", ci.system_block, EDIT_INSTRUCTION)
             }
             crate::ci_arch::CiOutcome::Bypassed => EDIT_INSTRUCTION.to_string(),
         }

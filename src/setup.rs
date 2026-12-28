@@ -279,6 +279,9 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
 ) -> Result<(PathBuf, AppConfig)> {
     let path = target_config_path(root, opts.global)?;
     let mut cfg = settings::load_stored(&path)?;
+    if settings::global_config_path().as_deref() != Some(path.as_path()) {
+        settings::inherit_global_context_budget(&mut cfg);
+    }
 
     writeln!(writer, "============================================================")?;
     writeln!(writer, "  Welcome to Veritas IDE — Local-First Continual Intelligence")?;
@@ -505,6 +508,8 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     if !share {
         crate::feedback::cancel_pending(root);
     }
+    prompt_context_budget(reader, writer, &mut cfg)?;
+
     cfg.privacy.setup_completed = true;
     cfg.privacy.telemetry = false;
 
@@ -526,7 +531,67 @@ pub async fn run_setup_io<R: BufRead, W: Write>(
     Ok((path, cfg))
 }
 
+fn prompt_context_budget<R: BufRead, W: Write>(reader: &mut R, writer: &mut W, cfg: &mut AppConfig) -> Result<()> {
+    use crate::config::{describe_context_budget, parse_context_budget, CONTEXT_BUDGET_HIGH, CONTEXT_BUDGET_MAX, CONTEXT_BUDGET_STANDARD};
+    writeln!(writer, "\nContext Budget — Continual Intelligence (when Data Sharing is ON)")?;
+    writeln!(writer, "  1. {}", describe_context_budget(CONTEXT_BUDGET_STANDARD))?;
+    writeln!(writer, "  2. {}", describe_context_budget(CONTEXT_BUDGET_HIGH))?;
+    writeln!(writer, "  3. {} — pass all curated docs, code, and local context", describe_context_budget(CONTEXT_BUDGET_MAX))?;
+    writeln!(writer, "  Or enter a custom number of characters. The model's own context window still applies.")?;
+    let current = cfg.ci.context_budget_chars
+        .or(cfg.ci.inherited_context_budget_chars)
+        .unwrap_or(CONTEXT_BUDGET_STANDARD);
+    let default = match current {
+        CONTEXT_BUDGET_STANDARD => "standard".to_string(),
+        CONTEXT_BUDGET_HIGH => "high".to_string(),
+        CONTEXT_BUDGET_MAX => "max".to_string(),
+        n => n.to_string(),
+    };
+    let mut attempts = 0;
+    loop {
+        write!(writer, "Choose context budget [1=Standard, 2=High, 3=Max, or custom characters] [{}]: ", default)?;
+        writer.flush()?;
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let choice = line.trim();
+        if choice.is_empty() {
+            break;
+        }
+        let value = match choice {
+            "1" => "standard",
+            "2" => "high",
+            "3" => "max",
+            other => other,
+        };
+        match parse_context_budget(value) {
+            Ok(n) => {
+                cfg.ci.context_budget_chars = Some(n);
+                break;
+            }
+            Err(_) => {
+                attempts += 1;
+                if attempts >= 3 {
+                    writeln!(writer, "  Keeping the current context budget: {}", describe_context_budget(current))?;
+                    break;
+                }
+                writeln!(writer, "  Enter 1, 2, 3, standard, high, max, or a whole number of characters.")?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn write_timeout_note<W: Write>(writer: &mut W, cfg: &AppConfig) -> Result<()> {
+    let budget = cfg.ci.context_budget_chars
+        .or(cfg.ci.inherited_context_budget_chars)
+        .unwrap_or(crate::config::CONTEXT_BUDGET_STANDARD);
+    writeln!(
+        writer,
+        "  Context budget : {} (change with: veritas-ide config set ci.context_budget_chars <standard|high|max|characters>)",
+        crate::config::describe_context_budget(budget)
+    )?;
     writeln!(
         writer,
         "  Local model timeout : {} seconds (default: {} seconds)",
@@ -538,4 +603,35 @@ fn write_timeout_note<W: Write>(writer: &mut W, cfg: &AppConfig) -> Result<()> {
         "  Adjust for slower or faster hardware with: veritas-ide config set local.timeout_secs <seconds>"
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod context_budget_setup_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[tokio::test]
+    async fn setup_saves_context_budget_presets_and_custom_values() {
+        let dir = std::env::temp_dir().join(format!("veritas_setup_budget_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let opts = SetupOptions { skip_probe: true, ..SetupOptions::default() };
+        for (choice, expected) in [
+            ("1", Some(48_000)),
+            ("2", Some(96_000)),
+            ("3", Some(0)),
+            ("72000", Some(72_000)),
+            ("invalid\nmax", Some(0)),
+            ("", Some(0)),
+        ] {
+            let input = format!("local\n\n\nn\nn\n{}\n", choice);
+            let mut reader = Cursor::new(input.into_bytes());
+            let mut output = Vec::new();
+            let (path, cfg) = run_setup_io(&dir, &opts, &mut reader, &mut output).await.unwrap();
+            assert_eq!(cfg.ci.context_budget_chars, expected);
+            assert_eq!(settings::load_file(&path).unwrap().ci.context_budget_chars, expected);
+            assert!(!cfg.privacy.data_sharing);
+            assert!(String::from_utf8(output).unwrap().contains("3=Max"));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

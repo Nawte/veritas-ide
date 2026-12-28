@@ -13,7 +13,7 @@ const MAX_PENDING: usize = 8;
 
 pub fn has_curated_key(cfg: &AppConfig) -> bool {
     cfg.curated_api
-        .api_key
+        .resolve_api_key()
         .as_ref()
         .map(|k| {
             let k = k.expose().trim();

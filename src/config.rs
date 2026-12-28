@@ -126,6 +126,132 @@ impl Default for CuratedApiConfig {
     }
 }
 
+pub const CONTEXT_BUDGET_STANDARD: usize = 48_000;
+pub const CONTEXT_BUDGET_HIGH: usize = 96_000;
+/// Max removes the IDE's character limits; the model's own context window still applies.
+pub const CONTEXT_BUDGET_MAX: usize = 0;
+
+/// Continual Intelligence context settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiConfig {
+    /// Total rated-context budget in characters. 0 = Max (unlimited).
+    /// When unset, a workspace inherits the global setting, otherwise Standard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_budget_chars: Option<usize>,
+
+    #[serde(skip)]
+    pub inherited_context_budget_chars: Option<usize>,
+}
+
+impl CiConfig {
+    pub fn is_unset(&self) -> bool {
+        self.context_budget_chars.is_none()
+    }
+}
+
+/// Independent character budgets for the rated-context slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextBudget {
+    pub total: usize,
+    pub docs: usize,
+    pub code: usize,
+    pub local: usize,
+    pub unlimited: bool,
+}
+
+impl ContextBudget {
+    pub fn from_total(total: usize) -> Self {
+        if total == CONTEXT_BUDGET_MAX {
+            return Self {
+                total: usize::MAX,
+                docs: usize::MAX,
+                code: usize::MAX,
+                local: usize::MAX,
+                unlimited: true,
+            };
+        }
+        let docs = total / 4;
+        let code = total / 2;
+        let local = total - docs - code;
+        Self { total, docs, code, local, unlimited: false }
+    }
+
+    pub fn limit(text: &str, max: usize) -> String {
+        if max == usize::MAX {
+            text.to_string()
+        } else {
+            text.chars().take(max).collect()
+        }
+    }
+
+    pub fn local_items(&self) -> usize {
+        if self.unlimited {
+            usize::MAX
+        } else {
+            (self.total / 3_000).max(8)
+        }
+    }
+}
+
+pub fn parse_context_budget(input: &str) -> anyhow::Result<usize> {
+    let input = input.trim().to_ascii_lowercase();
+    match input.as_str() {
+        "standard" => return Ok(CONTEXT_BUDGET_STANDARD),
+        "high" => return Ok(CONTEXT_BUDGET_HIGH),
+        "max" | "unlimited" => return Ok(CONTEXT_BUDGET_MAX),
+        _ => {}
+    }
+    let parsed = if !input.is_empty() && input.bytes().all(|b| b.is_ascii_digit()) {
+        input.parse::<usize>().ok()
+    } else {
+        None
+    };
+    match parsed {
+        Some(n) if n as u128 <= i64::MAX as u128 => Ok(n),
+        _ => anyhow::bail!(
+            "ci.context_budget_chars must be standard, high, max, or a whole number of characters (0 = Max)"
+        ),
+    }
+}
+
+pub fn describe_context_budget(total: usize) -> String {
+    if total == CONTEXT_BUDGET_MAX {
+        return "Max (unlimited)".to_string();
+    }
+    let b = ContextBudget::from_total(total);
+    let name = match total {
+        CONTEXT_BUDGET_STANDARD => "Standard",
+        CONTEXT_BUDGET_HIGH => "High",
+        _ => "Custom",
+    };
+    format!(
+        "{} ({} characters: {} docs, {} code, {} local context)",
+        name, total, b.docs, b.code, b.local
+    )
+}
+
+impl CuratedApiConfig {
+    /// Saved configuration keys take precedence. A non-empty CURATED_API_KEY is
+    /// used only as a runtime fallback, matching the frontier API key convention.
+    /// The fallback is never stored in the configuration.
+    pub fn resolve_api_key_with(&self, env_key: Option<String>) -> Option<SecretString> {
+        if let Some(saved) = &self.api_key {
+            let value = saved.expose().trim();
+            if !value.is_empty() && value != "[REDACTED]" {
+                return Some(saved.clone());
+            }
+        }
+        if let Some(key) = env_key.filter(|v| !v.trim().is_empty()) {
+            return Some(SecretString::new(key));
+        }
+        self.api_key.clone()
+    }
+
+    pub fn resolve_api_key(&self) -> Option<SecretString> {
+        self.resolve_api_key_with(std::env::var("CURATED_API_KEY").ok())
+    }
+}
+
 /// Privacy and data-sharing settings.
 /// Data sharing is strictly opt-in (default OFF) and telemetry is always disabled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +361,9 @@ pub struct AppConfig {
 
     #[serde(default)]
     pub privacy: PrivacyConfig,
+
+    #[serde(default, skip_serializing_if = "CiConfig::is_unset")]
+    pub ci: CiConfig,
 }
 
 impl Default for AppConfig {
@@ -245,6 +374,7 @@ impl Default for AppConfig {
             frontier: FrontierConfig::default(),
             mcp_servers: Vec::new(),
             privacy: PrivacyConfig::default(),
+            ci: CiConfig::default(),
         }
     }
 }
@@ -252,6 +382,21 @@ impl Default for AppConfig {
 // --- Loading Implementations ---
 
 impl AppConfig {
+    /// Resolve the context budget without persisting a process-only environment override.
+    pub fn context_budget_with(&self, env_value: Option<&str>) -> ContextBudget {
+        let total = env_value
+            .and_then(|v| parse_context_budget(v).ok())
+            .or(self.ci.context_budget_chars)
+            .or(self.ci.inherited_context_budget_chars)
+            .unwrap_or(CONTEXT_BUDGET_STANDARD);
+        ContextBudget::from_total(total)
+    }
+
+    pub fn context_budget(&self) -> ContextBudget {
+        let env = std::env::var("VERITAS_CONTEXT_BUDGET_CHARS").ok();
+        self.context_budget_with(env.as_deref())
+    }
+
     /// Loads configuration from a TOML formatted string.
     pub fn from_toml_str(toml_str: &str) -> anyhow::Result<Self> {
         let config: Self = toml::from_str(toml_str)?;
@@ -287,6 +432,10 @@ impl AppConfig {
         // Curated API Key override (Secret handling)
         if let Some(curated_key) = map.get("CURATED_API_KEY") {
             self.curated_api.api_key = Some(SecretString::new(curated_key));
+        }
+
+        if let Some(budget) = map.get("VERITAS_CONTEXT_BUDGET_CHARS").and_then(|s| parse_context_budget(s).ok()) {
+            self.ci.context_budget_chars = Some(budget);
         }
 
         // Frontier Provider override
@@ -546,5 +695,68 @@ mod tests {
         }
         fs::remove_file(&path)?;
         Ok(())
+    }
+
+    #[test]
+    fn curated_api_key_environment_fallback_and_saved_precedence() {
+        let mut cfg = CuratedApiConfig::default();
+        let key = cfg.resolve_api_key_with(Some("dummy-env".into())).unwrap();
+        assert_eq!(key.expose(), "dummy-env");
+        assert_eq!(format!("{:?}", key), "[REDACTED]");
+        assert!(cfg.api_key.is_none());
+        assert!(cfg.resolve_api_key_with(None).is_none());
+        assert!(cfg.resolve_api_key_with(Some("  ".into())).is_none());
+
+        for empty in ["", "  ", "[REDACTED]"] {
+            cfg.api_key = Some(SecretString::new(empty));
+            assert_eq!(cfg.resolve_api_key_with(Some("dummy-env".into())).unwrap().expose(), "dummy-env");
+        }
+        cfg.api_key = Some(SecretString::new("dummy-saved"));
+        assert_eq!(cfg.resolve_api_key_with(Some("dummy-env".into())).unwrap().expose(), "dummy-saved");
+    }
+
+    #[test]
+    fn context_budget_config_presets_custom_values_and_overrides() {
+        let old = AppConfig::from_toml_str("[local]\ntimeout_secs = 300\n").unwrap();
+        assert_eq!(old.ci.context_budget_chars, None);
+        let standard = old.context_budget_with(None);
+        assert_eq!((standard.total, standard.docs, standard.code, standard.local), (48_000, 12_000, 24_000, 12_000));
+
+        let path = setup_temp_file("[local]\n").unwrap();
+        assert!(crate::settings::get(&path, "ci.context_budget_chars").unwrap().parse::<usize>().is_ok());
+
+        for (input, expected) in [
+            ("standard", 48_000),
+            ("high", 96_000),
+            ("max", 0),
+            ("0", 0),
+            ("72000", 72_000),
+        ] {
+            crate::settings::set(&path, "ci.context_budget_chars", input).unwrap();
+            let cfg = crate::settings::load_file(&path).unwrap();
+            assert_eq!(cfg.ci.context_budget_chars, Some(expected));
+            assert_eq!(crate::settings::get(&path, "ci.context_budget_chars").unwrap(), expected.to_string());
+        }
+
+        let before = fs::read(&path).unwrap();
+        for invalid in ["", "-1", "1.5", "lots", "+20"] {
+            assert!(crate::settings::set(&path, "ci.context_budget_chars", invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        fs::remove_file(&path).unwrap();
+
+        let mut cfg = AppConfig::from_toml_str("[ci]\ncontext_budget_chars = 72000\n").unwrap();
+        let custom = cfg.context_budget_with(None);
+        assert_eq!((custom.docs, custom.code, custom.local), (18_000, 36_000, 18_000));
+        assert!(cfg.context_budget_with(Some("max")).unlimited);
+        assert_eq!(cfg.context_budget_with(Some("invalid")), custom);
+
+        cfg.ci.context_budget_chars = Some(CONTEXT_BUDGET_MAX);
+        let max = cfg.context_budget_with(None);
+        assert!(max.unlimited);
+        assert_eq!(max.docs, usize::MAX);
+        assert_eq!(max.code, usize::MAX);
+        assert_eq!(max.local, usize::MAX);
+        assert_eq!(cfg.context_budget_with(Some("high")).total, 96_000);
     }
 }

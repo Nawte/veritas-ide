@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::agent::{checked_path, Agent, AgentConfig, StopReason};
 use crate::config::{AppConfig, LocalModelConfig};
-use crate::context_api::{ContextApiClient, ContextPacker};
+use crate::context_api::ContextApiClient;
 use crate::mcp::McpRegistry;
 use crate::provider::{local::LocalOpenAiProvider, AiProvider, Role};
 use crate::session::{Session, SessionStore};
@@ -258,6 +258,7 @@ pub struct Repl {
     provider_factory: ProviderFactory,
     context_files: Vec<String>,
     curated_context: String,
+    curated_code_context: String,
     pending: Option<PendingEdit>,
     active_provider: String,
 }
@@ -302,6 +303,7 @@ impl Repl {
             provider_factory,
             context_files: Vec::new(),
             curated_context: String::new(),
+            curated_code_context: String::new(),
             pending: None,
             active_provider: "local".into(),
         })
@@ -321,7 +323,32 @@ impl Repl {
         for path in &self.context_files {
             snippets.push((path.clone(), self.read_file(path)?));
         }
-        Ok(ContextPacker::new(12000, 4000, 4000).pack(&snippets, &self.curated_context, ""))
+        let limits = self.config.context_budget();
+        let mut parts = Vec::new();
+        let mut remaining = limits.local;
+        for (label, content) in snippets {
+            let snippet = format!("--- {} ---\n{}\n", label, content);
+            let len = snippet.chars().count();
+            if limits.unlimited || len <= remaining {
+                remaining = remaining.saturating_sub(len);
+                parts.push(snippet.trim_end_matches('\n').to_string());
+            }
+        }
+        if self.config.privacy.data_sharing {
+            if !self.curated_context.is_empty() {
+                parts.push(format!(
+                    "[DOC CONTEXT]: {}",
+                    crate::config::ContextBudget::limit(&self.curated_context, limits.docs)
+                ));
+            }
+            if !self.curated_code_context.is_empty() {
+                parts.push(format!(
+                    "[CODE CONTEXT]: {}",
+                    crate::config::ContextBudget::limit(&self.curated_code_context, limits.code)
+                ));
+            }
+        }
+        Ok(parts.join("\n"))
     }
 
     fn apply(&mut self, path: &str, content: &str) -> Result<String> {
@@ -435,6 +462,7 @@ impl Repl {
                         ensure!(rest.is_empty(), "Usage: /context clear");
                         self.context_files.clear();
                         self.curated_context.clear();
+                        self.curated_code_context.clear();
                         "Context cleared.".into()
                     }
                     "search" => {
@@ -442,13 +470,11 @@ impl Repl {
                         ensure!(self.config.privacy.data_sharing, "Curated Knowledge API is disabled in private mode. Enable with /privacy on.");
                         let client = ContextApiClient::new(
                             self.config.curated_api.base_url.clone(),
-                            self.config.curated_api.api_key.clone(),
+                            self.config.curated_api.resolve_api_key(),
                         );
                         let response = client.with_data_share_opt_in(true).query(&self.config.curated_api.specialty, &crate::context_api::private_curated_query(rest)).await?;
-                        self.curated_context = [
-                            response.doc_context.unwrap_or_default(),
-                            response.code_context.unwrap_or_default(),
-                        ].join("\n").trim().to_string();
+                        self.curated_context = response.doc_context.unwrap_or_default();
+                        self.curated_code_context = response.code_context.unwrap_or_default();
                         self.packed_context()?
                     }
                     _ => bail!("Usage: /context [add <path>|clear|search <query>]"),
@@ -960,6 +986,7 @@ impl Repl {
                 self.session = session;
                 self.context_files.clear();
                 self.curated_context.clear();
+                self.curated_code_context.clear();
                 Ok(format!(
                     "Started new session {}. Previous session {} remains saved.",
                     self.session.id(), previous

@@ -4,6 +4,14 @@
 
 Veritas IDE is a free, open-source terminal coding assistant. Use the local model you already run, optionally bring in a frontier model as a senior developer, and compare plain model chat against Skippy's 7-layer Continual Intelligence (CI) architecture on your own hardware.
 
+## What's new in v1.0.4
+
+- **Full curated documentation and code:** `agent` and `edit` give curated documentation and curated code examples separate context slots, so long documentation no longer pushes code examples out of the prompt.
+- **Configurable context budget:** choose Standard (48,000 characters), High (96,000), Max (unlimited), or a custom character count in `veritas-ide setup`. Change it later with `veritas-ide config set ci.context_budget_chars <standard|high|max|characters>`, or override it for one process with `VERITAS_CONTEXT_BUDGET_CHARS`. The budget is split into 25% documentation, 50% code, and 25% local context. A workspace without its own budget inherits the global setting. The model's own context window still applies.
+- **Curated API key from the environment:** when no curated API key is saved in the configuration, Veritas IDE reads `CURATED_API_KEY` for runtime use without saving it. A saved configuration key takes precedence.
+
+Data Sharing remains opt-in. With Data Sharing OFF, Veritas IDE bypasses the Continual Intelligence stack and the Curated Knowledge Pack API.
+
 ## What's new in v1.0.3
 
 - **More reliable local agent:** `veritas-ide agent` accepts native tool calls, text-based tool calls, and labeled code blocks. An empty or truncated response is retried once without native tool calling; if the model still produces no usable output, the command exits with an error.
@@ -107,7 +115,7 @@ See the difference in speed, continuity, and fewer dead ends yourself — no mar
 - **When you opt ON** and have connected a Curated Knowledge Pack API, Veritas IDE sends a best-effort background HTTP POST to `<curated API URL>/v1/feedback` after a coding turn, chat, edit, or run command. The request times out after 2 seconds. Its JSON body contains **only these four fields**, for example:
 
   ```json
-  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.3"}
+  {"outcome":"failure","reason":"compile_error","language":"rust","version":"1.0.4"}
   ```
 
   - `outcome`: `success` or `failure`.

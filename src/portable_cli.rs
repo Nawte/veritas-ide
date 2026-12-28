@@ -331,6 +331,18 @@ pub fn execute(cli: PortableCli) -> Result<String> {
                     let initial = crate::settings::load_runtime(&root)?;
                     crate::settings::set_with_initial(&path, &key, &value, Some(initial))
                 }
+                ConfigCommand::Get { key } if key == "ci.context_budget_chars" && !path.exists() => {
+                    let cfg = crate::settings::load_runtime(&root)?;
+                    Ok(cfg.ci.context_budget_chars
+                        .or(cfg.ci.inherited_context_budget_chars)
+                        .unwrap_or(crate::config::CONTEXT_BUDGET_STANDARD)
+                        .to_string())
+                }
+                ConfigCommand::Set { key, value } if key == "ci.context_budget_chars" && !path.exists() => {
+                    crate::config::parse_context_budget(&value)?;
+                    let initial = crate::settings::load_runtime(&root)?;
+                    crate::settings::set_with_initial(&path, &key, &value, Some(initial))
+                }
                 ConfigCommand::Get { key } => crate::settings::get(&path, &key),
                 ConfigCommand::Set { key, value } => crate::settings::set(&path, &key, &value),
                 ConfigCommand::Show => crate::settings::show(&path),

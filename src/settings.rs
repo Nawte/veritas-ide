@@ -81,7 +81,9 @@ pub fn load_runtime(root: &Path) -> Result<AppConfig> {
     if root.exists() {
         let path = data_path(root, "config.toml")?;
         if path.exists() {
-            return load_file(&path);
+            let mut cfg = load_file(&path)?;
+            inherit_global_context_budget(&mut cfg);
+            return Ok(cfg);
         }
     }
     if let Some(global) = global_config_path() {
@@ -90,6 +92,20 @@ pub fn load_runtime(root: &Path) -> Result<AppConfig> {
         }
     }
     Ok(AppConfig::default())
+}
+
+/// Workspaces that do not choose their own context budget inherit the global one.
+/// Only this context setting is inherited; privacy and credentials stay workspace-specific.
+pub fn inherit_global_context_budget(cfg: &mut AppConfig) {
+    cfg.ci.inherited_context_budget_chars = None;
+    if cfg.ci.context_budget_chars.is_some() {
+        return;
+    }
+    if let Some(global) = global_config_path().filter(|p| p.exists()) {
+        if let Ok(global_cfg) = load_file(&global) {
+            cfg.ci.inherited_context_budget_chars = global_cfg.ci.context_budget_chars;
+        }
+    }
 }
 
 pub fn load_stored(path: &Path) -> Result<AppConfig> {
@@ -136,6 +152,7 @@ fn validate(value: &Value) -> Result<()> {
             "curated_api" => &["enabled", "base_url", "api_key", "specialty"],
             "frontier" => &["openai_key", "anthropic_key", "xai_key", "gemini_key", "default_provider"],
             "privacy" => &["data_sharing", "setup_completed", "telemetry"],
+            "ci" => &["context_budget_chars"],
             "mcp_servers" => {
                 let servers = content.as_array().ok_or_else(|| anyhow!("mcp_servers must be an array"))?;
                 for server in servers {
@@ -412,6 +429,16 @@ fn lookup<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
 }
 
 pub fn get(path: &Path, key: &str) -> Result<String> {
+    if key == "ci.context_budget_chars" {
+        let mut cfg = load_stored(path)?;
+        if global_config_path().as_deref() != Some(path) {
+            inherit_global_context_budget(&mut cfg);
+        }
+        return Ok(cfg.ci.context_budget_chars
+            .or(cfg.ci.inherited_context_budget_chars)
+            .unwrap_or(crate::config::CONTEXT_BUDGET_STANDARD)
+            .to_string());
+    }
     let value = to_value(&load_stored(path)?, false)?;
     let found = lookup(&value, key)?;
     Ok(match found {
@@ -441,6 +468,7 @@ pub fn set_with_initial(path: &Path, key: &str, input: &str, initial: Option<App
         let mut value = to_value(&cfg, true)?;
         let parsed = match key {
             "local.timeout_secs" => json!(crate::config::parse_local_timeout(input)?),
+            "ci.context_budget_chars" => json!(crate::config::parse_context_budget(input)?),
             "curated_api.enabled" | "privacy.data_sharing" | "privacy.setup_completed" | "privacy.telemetry" => {
                 let b = match input.trim().to_ascii_lowercase().as_str() {
                     "true" | "1" | "on" | "yes" => true,
@@ -484,6 +512,9 @@ pub fn set_with_initial(path: &Path, key: &str, input: &str, initial: Option<App
             }
         };
         let parts: Vec<&str> = key.split('.').collect();
+        if parts.len() == 2 && parts[0] == "ci" && value.get("ci").is_none() {
+            value["ci"] = json!({});
+        }
         if parts.len() == 1 {
             value[parts[0]] = parsed;
         } else {

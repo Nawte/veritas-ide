@@ -307,7 +307,7 @@ async fn run_command(parsed: &cli::Cli) -> Result<()> {
             let cfg = load_config(parsed)?;
             let (provider, model) = selected_provider(parsed, &cfg)?;
             let root = parsed.workspace.canonicalize().unwrap_or_else(|_| parsed.workspace.clone());
-            let resolved = veritas_ide::mentions::resolve_mentions(&root, prompt).unwrap_or_default();
+            let resolved = veritas_ide::mentions::resolve_mentions_for_config(&root, prompt, &cfg).unwrap_or_default();
             let mentions_block = resolved.format_context();
             let (system, user_prompt) = if cfg.privacy.data_sharing {
                 let project_rules = veritas_ide::rules::load_rules(&root).unwrap_or_default();

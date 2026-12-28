@@ -312,7 +312,7 @@ impl Agent {
         );
 
         // Resolve @file / @folder / @git / @errors mentions in the user prompt.
-        let resolved_mentions = crate::mentions::resolve_mentions(&self.root, prompt).unwrap_or_default();
+        let resolved_mentions = crate::mentions::resolve_mentions_for_config(&self.root, prompt, &self.app_config).unwrap_or_default();
         let mentions_block = resolved_mentions.format_context();
 
         // Strict data-sharing gate for Skippy's 7-layer Continual Intelligence stack:
@@ -325,38 +325,27 @@ impl Agent {
                 .flatten()
                 .filter(|r| r.exit_code != 0)
                 .map(|r| crate::runner::format_run_record(&r));
-            let curated_text = if self.app_config.curated_api.enabled {
+            let curated = if self.app_config.curated_api.enabled {
                 let client = crate::context_api::ContextApiClient::new(
                     &self.app_config.curated_api.base_url,
-                    self.app_config.curated_api.api_key.clone(),
+                    self.app_config.curated_api.resolve_api_key(),
                 )
                 .with_data_share_opt_in(true);
                 match client.query(&self.app_config.curated_api.specialty, &crate::context_api::private_curated_query(prompt)).await {
-                    Ok(resp) => {
-                        let mut parts = Vec::new();
-                        if let Some(d) = resp.doc_context.filter(|s| !s.trim().is_empty()) {
-                            parts.push(d);
-                        }
-                        if let Some(c) = resp.code_context.filter(|s| !s.trim().is_empty()) {
-                            parts.push(c);
-                        }
-                        if parts.is_empty() { None } else { Some(parts.join("
-
-")) }
-                    }
-                    Err(_) => None,
+                    Ok(resp) => crate::ci_arch::CuratedContext::from_response(resp),
+                    Err(_) => crate::ci_arch::CuratedContext::default(),
                 }
             } else {
-                None
+                crate::ci_arch::CuratedContext::default()
             };
-            match crate::ci_arch::build_turn_context(
+            match crate::ci_arch::build_turn_context_with_curated(
                 &self.root,
                 &self.app_config,
                 prompt,
                 &project_rules,
                 if mentions_block.is_empty() { None } else { Some(mentions_block.as_str()) },
                 last_err.as_deref(),
-                curated_text.as_deref(),
+                &curated,
             ) {
                 Ok(crate::ci_arch::CiOutcome::Active(ci)) => (
                     format!("{}

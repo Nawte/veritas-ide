@@ -57,6 +57,7 @@ fn walk(cmd: &Command, path: &str, nodes: &mut BTreeMap<String, Node>) {
         node.words.extend([
             "local.base_url", "local.model", "local.timeout_secs",
             "curated_api.enabled", "curated_api.base_url", "curated_api.api_key", "curated_api.specialty",
+            "ci.context_budget_chars",
             "privacy.data_sharing", "privacy.setup_completed",
             "frontier.default_provider", "frontier.openai_key", "frontier.anthropic_key",
             "frontier.xai_key", "frontier.gemini_key", "mcp_servers",

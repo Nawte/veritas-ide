@@ -505,6 +505,25 @@ fn record_local_run_outcome(
     Ok(())
 }
 
+/// Curated documentation and code examples, kept separate throughout context assembly.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CuratedContext {
+    pub curated_docs: Option<String>,
+    pub curated_code: Option<String>,
+}
+
+impl CuratedContext {
+    pub fn from_response(resp: crate::context_api::QueryResponse) -> Self {
+        Self {
+            curated_docs: resp.doc_context.filter(|s| !s.trim().is_empty()),
+            curated_code: resp.code_context.filter(|s| !s.trim().is_empty()),
+        }
+    }
+}
+
+pub const CURATED_DOCS_SOURCE: &str = "CuratedKnowledgeAPI:Docs";
+pub const CURATED_CODE_SOURCE: &str = "CuratedKnowledgeAPI:Code";
+
 /// Executes the strict data-sharing gate and (when enabled) runs all 7 Continual Intelligence layers.
 pub fn build_turn_context(
     root: &Path,
@@ -515,9 +534,28 @@ pub fn build_turn_context(
     last_run_error: Option<&str>,
     curated_context: Option<&str>,
 ) -> Result<CiOutcome> {
+    let curated = CuratedContext {
+        curated_docs: curated_context.map(str::to_string),
+        curated_code: None,
+    };
+    build_turn_context_with_curated(root, cfg, prompt, rules, mentions_context, last_run_error, &curated)
+}
+
+/// Runs the same gated 7-layer stack with independent curated documentation and code slots.
+pub fn build_turn_context_with_curated(
+    root: &Path,
+    cfg: &AppConfig,
+    prompt: &str,
+    rules: &[RuleSource],
+    mentions_context: Option<&str>,
+    last_run_error: Option<&str>,
+    curated: &CuratedContext,
+) -> Result<CiOutcome> {
     if !cfg.privacy.data_sharing {
         return Ok(CiOutcome::Bypassed);
     }
+    let limits = cfg.context_budget();
+    let limit = crate::config::ContextBudget::limit;
 
     // Layer 2: Comprehension
     let comprehension = Comprehension::analyze(prompt);
@@ -540,7 +578,7 @@ pub fn build_turn_context(
             source: format!("ProjectRule:{}", rule.label),
             walked: true,
             score: score_text(&query_tokens, &rule.content, true, 14),
-            text: rule.content.chars().take(1200).collect(),
+            text: limit(&rule.content, if limits.unlimited { usize::MAX } else { limits.local / 2 }),
         });
     }
 
@@ -549,7 +587,7 @@ pub fn build_turn_context(
             source: "Mentions".to_string(),
             walked: true,
             score: 25,
-            text: m.chars().take(2400).collect(),
+            text: limit(m, limits.local),
         });
     }
 
@@ -558,7 +596,7 @@ pub fn build_turn_context(
             source: "LastRunError".to_string(),
             walked: true,
             score: score_text(&query_tokens, err, true, 12),
-            text: err.chars().take(1200).collect(),
+            text: limit(err, if limits.unlimited { usize::MAX } else { limits.local / 2 }),
         });
     }
 
@@ -597,25 +635,49 @@ pub fn build_turn_context(
         });
     }
 
-    if let Some(curated) = curated_context.filter(|s| !s.trim().is_empty()) {
-        candidates.push(RatedItem {
-            source: "CuratedKnowledgeAPI".to_string(),
-            walked: false,
-            score: score_text(&query_tokens, curated, false, 10),
-            text: format!("[UNVERIFIED UNTIL WALKED LOCALLY] {}", curated.chars().take(1600).collect::<String>()),
-        });
-    }
-
-    // Sort highest score first; keep top 8 within 6000 chars budget instead of dumping everything.
+    // Sort highest score first; select the best local items within the local context budget.
     candidates.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.source.cmp(&b.source)));
     let mut selected = Vec::new();
-    let mut budget = 6000usize;
-    for item in candidates.into_iter().take(8) {
-        if item.text.len() <= budget || selected.is_empty() {
-            budget = budget.saturating_sub(item.text.len());
+    let mut budget = limits.local;
+    let max_items = limits.local_items();
+    for mut item in candidates {
+        if selected.len() >= max_items {
+            break;
+        }
+        if limits.unlimited {
+            selected.push(item);
+            continue;
+        }
+        let len = item.text.chars().count();
+        if len <= budget {
+            budget -= len;
+            selected.push(item);
+        } else if selected.is_empty() && budget > 0 {
+            item.text = limit(&item.text, budget);
+            budget = 0;
             selected.push(item);
         }
     }
+
+    // Curated docs and code have dedicated budgets. Neither can truncate or
+    // displace the other, and local context cannot displace either curated slot.
+    for (source, content, max) in [
+        (CURATED_DOCS_SOURCE, curated.curated_docs.as_deref(), limits.docs),
+        (CURATED_CODE_SOURCE, curated.curated_code.as_deref(), limits.code),
+    ] {
+        if let Some(content) = content.filter(|s| !s.trim().is_empty()) {
+            if max == 0 {
+                continue;
+            }
+            selected.push(RatedItem {
+                source: source.to_string(),
+                walked: false,
+                score: score_text(&query_tokens, content, false, 10),
+                text: format!("[UNVERIFIED UNTIL WALKED LOCALLY] {}", limit(content, max)),
+            });
+        }
+    }
+    selected.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.source.cmp(&b.source)));
 
     // Assemble the linear thought pattern with Ethics & Morals ALWAYS FIRST.
     let mut sections = Vec::new();
